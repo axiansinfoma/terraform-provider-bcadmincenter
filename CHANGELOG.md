@@ -2,6 +2,7 @@
 
 ENHANCEMENTS:
 * provider: quotas, time zones, available applications, authorized Entra apps, notification recipients and support contacts are read and written through the [go-bcadmin](https://github.com/axiansinfoma/go-bcadmin) client. Reads, updates and deletes are retried up to 3 times on 408, 429, 500, 502, 503 and 504 (honouring `Retry-After`), with each try limited to 30 seconds, so a failing request can take a few minutes before it errors. Requests that create something (such as a notification recipient) are retried only on 429, on 503 with `Retry-After`, and when the connection could not be established. List responses are followed across pages, and requests carry `tf-bcadmincenter/<version>` in the `User-Agent` ([#119](https://github.com/axiansinfoma/terraform-provider-bcadmincenter/pull/119))
+* resource/bcadmincenter_environment: the `settings` block (update window, Application Insights key, security group, Microsoft 365 license access, AppSource update cadence, partner access) is read and written through go-bcadmin, with the same retry rules as above ([#120](https://github.com/axiansinfoma/terraform-provider-bcadmincenter/pull/120))
 * data-source/bcadmincenter_quotas: add `storage_default_kb`, `storage_user_licenses_kb`, `storage_additional_capacity_kb`, `storage_quota_kb` and `storage_allocated_kb` with the exact values of the API ([#119](https://github.com/axiansinfoma/terraform-provider-bcadmincenter/pull/119))
 
 BUG FIXES:
