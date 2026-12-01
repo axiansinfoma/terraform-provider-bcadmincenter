@@ -16,19 +16,91 @@ import (
 	"time"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore/cloud"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
 	"github.com/Azure/azure-sdk-for-go/sdk/azidentity"
+	"github.com/axiansinfoma/go-bcadmin"
 
 	"github.com/axiansinfoma/terraform-provider-bcadmincenter/internal/constants"
 )
 
 // Client represents a Business Central Admin Center API client.
+//
+// Services that are migrated to go-bcadmin use Admin; the others still use the
+// request helpers (Get, Post, ...) until they are migrated.
 type Client struct {
 	credential azcore.TokenCredential
 	httpClient *http.Client
 	baseURL    string
 	tenantID   string
 	apiVersion string
+	admin      *bcadmin.Client
+}
+
+// requestTimeout bounds every attempt of a request, as the HTTP client timeout
+// did before; operations that take longer are polled.
+const requestTimeout = 30 * time.Second
+
+// New returns a Client for tenantID that sends its requests through admin.
+// Tests use it with a bcadmintest server; the provider uses NewClient. The
+// client has no credential or base URL for the request helpers, so it only
+// serves services that use Admin.
+func New(admin *bcadmin.Client, tenantID string) *Client {
+	return &Client{admin: admin, tenantID: tenantID}
+}
+
+// Admin returns the go-bcadmin client that sends requests for this client's
+// tenant.
+func (c *Client) Admin() *bcadmin.Client {
+	return c.admin
+}
+
+// userAgentID is the provider's part of the User-Agent header. azcore keeps
+// at most maxApplicationID characters of it.
+const (
+	userAgentID      = "tf-bcadmincenter"
+	maxApplicationID = 24
+)
+
+// applicationID returns the User-Agent application ID for providerVersion,
+// leaving the version out if it does not fit.
+func applicationID(providerVersion string) string {
+	if id := userAgentID + "/" + providerVersion; providerVersion != "" && len(id) <= maxApplicationID {
+		return id
+	}
+	return userAgentID
+}
+
+// adminOptions returns the go-bcadmin options for the provider: the base URL
+// and the Business Central resource ID as token audience (the scope of the
+// request helpers), the API version, a 30 s limit per try, and the provider
+// version in the User-Agent. http base URLs are allowed only in testing builds.
+func adminOptions(baseURL, apiVersion, providerVersion string) *bcadmin.ClientOptions {
+	return &bcadmin.ClientOptions{ClientOptions: azcore.ClientOptions{
+		APIVersion: apiVersion,
+		Cloud: cloud.Configuration{Services: map[cloud.ServiceName]cloud.ServiceConfiguration{
+			bcadmin.ServiceName: {Endpoint: baseURL, Audience: constants.BusinessCentralResourceID},
+		}},
+		Retry:     policy.RetryOptions{TryTimeout: requestTimeout},
+		Telemetry: policy.TelemetryOptions{ApplicationID: applicationID(providerVersion)},
+		// validateBaseURL allows http only in testing builds.
+		InsecureAllowCredentialWithHTTP: testingBuild && isHTTP(baseURL),
+	}}
+}
+
+// isHTTP reports whether raw is a URL with the http scheme, in any case.
+func isHTTP(raw string) bool {
+	u, err := url.Parse(raw)
+	return err == nil && strings.EqualFold(u.Scheme, "http")
+}
+
+// newAdminClient builds the go-bcadmin client for credential.
+func newAdminClient(credential azcore.TokenCredential, baseURL, apiVersion, providerVersion string) (*bcadmin.Client, error) {
+	admin, err := bcadmin.NewClient(credential, adminOptions(baseURL, apiVersion, providerVersion))
+	if err != nil {
+		return nil, fmt.Errorf("failed to create Admin Center client: %w", err)
+	}
+	return admin, nil
 }
 
 // Config holds the configuration for creating a new client.
@@ -59,6 +131,8 @@ type Config struct {
 	// OIDCRequestToken is the bearer token used to authenticate requests to
 	// OIDCRequestURL (e.g. ACTIONS_ID_TOKEN_REQUEST_TOKEN in GitHub Actions).
 	OIDCRequestToken string
+	// ProviderVersion is added to the User-Agent header of requests sent through Admin.
+	ProviderVersion string
 	// ADOPipelineServiceConnectionID is the Azure DevOps service connection ID used
 	// when authenticating via ADO Pipeline OIDC (SYSTEM_OIDCREQUESTURI / SYSTEM_ACCESSTOKEN).
 	// When set together with OIDCRequestURL, the ADO OIDC endpoint is used instead of GitHub.
@@ -114,10 +188,25 @@ func (e *AdminCenterError) Error() string {
 }
 
 // IsNotFound reports whether err is (or wraps) an Admin Center API error carrying
-// HTTP 404. Prefer this over inspecting Code or the message text.
+// HTTP 404, from the request helpers or from go-bcadmin. Prefer this over
+// inspecting Code or the message text.
 func IsNotFound(err error) bool {
-	var apiErr *AdminCenterError
-	return errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusNotFound
+	if apiErr, ok := errors.AsType[*AdminCenterError](err); ok {
+		return apiErr.StatusCode == http.StatusNotFound
+	}
+	if respErr, ok := errors.AsType[*bcadmin.ResponseError](err); ok {
+		return respErr.StatusCode == http.StatusNotFound
+	}
+	return false
+}
+
+// ErrorCode returns the API error code carried by err, from the request helpers
+// or from go-bcadmin, or "" if err carries none.
+func ErrorCode(err error) string {
+	if apiErr, ok := errors.AsType[*AdminCenterError](err); ok {
+		return apiErr.Code
+	}
+	return bcadmin.ErrorCode(err)
 }
 
 // newAdminCenterError builds a typed error from a >= 400 response. The status is always
@@ -266,14 +355,20 @@ func NewClient(ctx context.Context, config *Config) (*Client, error) {
 		apiVersion = constants.DefaultAPIVersion
 	}
 
+	admin, err := newAdminClient(credential, baseURL, apiVersion, config.ProviderVersion)
+	if err != nil {
+		return nil, err
+	}
+
 	client := &Client{
 		credential: credential,
 		httpClient: &http.Client{
-			Timeout: 30 * time.Second,
+			Timeout: requestTimeout,
 		},
 		baseURL:    baseURL,
 		tenantID:   config.TenantID,
 		apiVersion: apiVersion,
+		admin:      admin,
 	}
 
 	return client, nil
@@ -582,6 +677,11 @@ func (c *Client) ForTenant(tenantID string) *Client {
 	if tenantID == "" || tenantID == c.tenantID {
 		return c
 	}
+	var admin *bcadmin.Client
+	if c.admin != nil {
+		// ForTenant fails only for an empty tenant ID, which returned above.
+		admin, _ = c.admin.ForTenant(tenantID)
+	}
 	return &Client{
 		credential: &tenantOverrideCredential{
 			base:     c.credential,
@@ -591,6 +691,7 @@ func (c *Client) ForTenant(tenantID string) *Client {
 		baseURL:    c.baseURL,
 		tenantID:   tenantID,
 		apiVersion: c.apiVersion,
+		admin:      admin,
 	}
 }
 

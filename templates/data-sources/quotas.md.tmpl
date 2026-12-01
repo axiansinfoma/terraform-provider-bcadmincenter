@@ -43,29 +43,28 @@ output "utilization" {
       data.bcadmincenter_quotas.tenant.sandbox_environments_quota * 100
     )
     storage_pct = (
-      data.bcadmincenter_quotas.tenant.storage_allocated_gb /
-      data.bcadmincenter_quotas.tenant.storage_quota_gb * 100
+      data.bcadmincenter_quotas.tenant.storage_allocated_kb /
+      data.bcadmincenter_quotas.tenant.storage_quota_kb * 100
     )
   }
 }
 ```
 
-### Conditional Resource Creation
+### Capacity Check
 
 ```terraform
 data "bcadmincenter_quotas" "tenant" {}
 
-# Only create environment if quota is available
-resource "bcadmincenter_environment" "optional_sandbox" {
-  count = data.bcadmincenter_quotas.tenant.sandbox_environments_available > 0 ? 1 : 0
-
-  name               = "test-environment"
-  application_family = "BusinessCentral"
-  type               = "Sandbox"
-  country_code       = "US"
-  ring_name          = "PROD"
+# Report a warning in plan and apply when no sandbox can be created.
+check "sandbox_capacity" {
+  assert {
+    condition     = data.bcadmincenter_quotas.tenant.sandbox_environments_available > 0
+    error_message = "The sandbox environment quota is used up."
+  }
 }
 ```
+
+~> **Do not derive `count` from `*_available`**: creating an environment lowers the available count, so a resource with `count = ..._available > 0 ? 1 : 0` is removed again by the next plan. Use a `check` block or an output instead.
 
 {{ .SchemaMarkdown | trimspace }}
 
@@ -82,9 +81,8 @@ The number of production and sandbox environments you can create depends on your
 
 Storage quotas are shared across all environments in the tenant:
 
-- Measured in gigabytes (GB)
-- Includes database storage for all environments
-- Automatic backups consume additional quota
+- Reported by the API in kilobytes (`storage_*_kb`); the `storage_*_gb` attributes are rounded down to whole gigabytes (1 GB = 1024 x 1024 KB)
+- `storage_allocated_*` is the database storage used by all environments
 
 ### Quota Exceptions
 
@@ -92,7 +90,7 @@ You can temporarily exceed production environment quotas when restoring environm
 
 ## Important Notes
 
-~> **Quota Limits**: Creating resources that exceed available quotas will fail. Always check `*_available` attributes before creating new environments.
+~> **Quota Limits**: Creating resources that exceed available quotas will fail. Soft-deleted environments do not count towards the environment quota and are not included in `*_allocated`.
 
 ~> **Real-time Data**: Quota data reflects current usage but may not account for in-progress operations. Consider adding buffer capacity in automation scripts.
 

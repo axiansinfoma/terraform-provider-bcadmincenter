@@ -57,13 +57,10 @@ type PartnerAccessRequest struct {
 
 // TimeZone represents a time zone from the API.
 //
-// Two decoders for `applications/settings/timezones` used to exist — this one and
-// timezones.TimeZone — with mutually exclusive JSON tags for the same two fields
-// (supportsDaylightSavings/offsetFromUTC versus supportsDaylightSavingTime/currentUtcOffset).
-// encoding/json is case-insensitive but not synonym-aware, so at most one of them could
-// ever have matched the wire format, and the other silently produced false/"" for every
-// entry. Rather than guess which spelling the live API uses, both are accepted and read
-// through the SupportsDST and UTCOffset accessors.
+// The documented (and live) field names are supportsDaylightSavingTime and
+// currentUtcOffset; the timezones data source reads only those through go-bcadmin.
+// This decoder also accepts the undocumented supportsDaylightSavings/offsetFromUTC
+// until the environment settings move to go-bcadmin.
 type TimeZone struct {
 	ID          string `json:"id"`          // Time zone identifier (e.g., "Romance Standard Time")
 	DisplayName string `json:"displayName"` // Display name

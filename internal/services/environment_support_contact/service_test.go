@@ -6,255 +6,113 @@ package environmentsupportcontact
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"github.com/axiansinfoma/terraform-provider-bcadmincenter/internal/constants"
 	"net/http"
-	"net/http/httptest"
+	"reflect"
 	"testing"
 
-	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
-	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
+	"github.com/axiansinfoma/go-bcadmin"
+	"github.com/axiansinfoma/go-bcadmin/bcadmintest"
+
 	"github.com/axiansinfoma/terraform-provider-bcadmincenter/internal/client"
 )
 
-// mockTokenCredential implements azcore.TokenCredential for testing.
-type mockTokenCredential struct {
-	token string
-}
+const contactPath = "support/applications/{family}/environments/{env}/supportcontact"
 
-func (m *mockTokenCredential) GetToken(ctx context.Context, options policy.TokenRequestOptions) (azcore.AccessToken, error) {
-	return azcore.AccessToken{
-		Token: m.token,
-	}, nil
+// newTestService returns a service backed by a fake Admin Center server.
+func newTestService(t *testing.T) (*Service, *bcadmintest.Server) {
+	t.Helper()
+	srv := bcadmintest.NewServer(t)
+	return NewService(client.New(srv.NewClient(t), "")), srv
 }
 
 func TestService_Get(t *testing.T) {
-	tests := []struct {
-		name           string
-		responseBody   interface{}
-		responseStatus int
-		wantErr        bool
-		wantNil        bool
-		expectedName   string
-		expectedEmail  string
-	}{
-		{
-			name: "successful response",
-			responseBody: SupportContact{
-				Name:  "Support Team",
-				Email: "support@example.com",
-				URL:   "https://support.example.com",
-			},
-			responseStatus: http.StatusOK,
-			wantErr:        false,
-			wantNil:        false,
-			expectedName:   "Support Team",
-			expectedEmail:  "support@example.com",
-		},
-		{
-			name:           "not found - no support contact configured",
-			responseBody:   nil,
-			responseStatus: http.StatusNotFound,
-			wantErr:        false,
-			wantNil:        true,
-		},
-		{
-			name:           "environment not found error",
-			responseBody:   map[string]string{"error": "environment not found"},
-			responseStatus: http.StatusBadRequest,
-			wantErr:        true,
-			wantNil:        true,
-		},
+	t.Parallel()
+	svc, srv := newTestService(t)
+	srv.HandleJSON(http.MethodGet, contactPath, http.StatusOK,
+		map[string]any{"name": "Contoso Support", "email": "support@contoso.com", "url": "https://support.contoso.com"})
+	got, err := svc.Get(context.Background(), "BusinessCentral", "my sandbox")
+	if err != nil || got == nil || got.Name != "Contoso Support" || got.URL != "https://support.contoso.com" {
+		t.Fatalf("Get() = %+v, %v", got, err)
 	}
+	if r, _ := srv.LastRequest(); r.Path != "/admin/v2.29/support/applications/BusinessCentral/environments/my%20sandbox/supportcontact" {
+		t.Errorf("path = %s", r.Path)
+	}
+}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				w.WriteHeader(tt.responseStatus)
-				if tt.responseBody != nil {
-					if err := json.NewEncoder(w).Encode(tt.responseBody); err != nil {
-
-						t.Fatalf("Failed to encode response: %v", err)
-
-					}
+// TestService_GetNotConfigured checks which errors mean that no support
+// contact is configured.
+func TestService_GetNotConfigured(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		status   int
+		code     string
+		wantNil  bool
+		wantCode string
+	}{
+		// The API answers a missing support contact with a bare 404.
+		"bare 404":              {http.StatusNotFound, "", true, ""},
+		"resource not found":    {http.StatusBadRequest, "ResourceNotFound", true, ""},
+		"environment not found": {http.StatusBadRequest, "EnvironmentNotFound", true, ""},
+		"other error":           {http.StatusBadRequest, "ValidationError", false, "ValidationError"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			svc, srv := newTestService(t)
+			srv.Handle(http.MethodGet, contactPath, func(w http.ResponseWriter, _ *http.Request) {
+				if tc.code == "" {
+					w.WriteHeader(tc.status)
+					return
 				}
-			}))
-			defer server.Close()
-
-			mockCred := &mockTokenCredential{token: "test-token"}
-			c := &client.Client{}
-			c.SetCredential(mockCred)
-			c.SetBaseURL(server.URL)
-			c.SetAPIVersion(constants.DefaultAPIVersion)
-			c.SetHTTPClient(&http.Client{})
-
-			svc := NewService(c)
-			result, err := svc.Get(context.Background(), "BusinessCentral", "production")
-
-			if (err != nil) != tt.wantErr {
-				t.Errorf("error = %v, wantErr %v", err, tt.wantErr)
+				bcadmintest.WriteError(w, tc.status, tc.code, "failed")
+			})
+			got, err := svc.Get(context.Background(), "BusinessCentral", "sb")
+			if tc.wantNil {
+				if got != nil || err != nil {
+					t.Errorf("Get() = %+v, %v; want nil, nil", got, err)
+				}
+				return
 			}
-
-			if (result == nil) != tt.wantNil {
-				t.Errorf("result nil = %v, wantNil %v", result == nil, tt.wantNil)
-			}
-
-			if !tt.wantNil && result != nil {
-				if result.Name != tt.expectedName {
-					t.Errorf("Name = %v, want %v", result.Name, tt.expectedName)
-				}
-				if result.Email != tt.expectedEmail {
-					t.Errorf("Email = %v, want %v", result.Email, tt.expectedEmail)
-				}
+			if bcadmin.ErrorCode(err) != tc.wantCode {
+				t.Errorf("Get() error = %v, want code %s", err, tc.wantCode)
 			}
 		})
 	}
 }
 
 func TestService_Set(t *testing.T) {
-	tests := []struct {
-		name           string
-		inputContact   *SupportContact
-		responseBody   interface{}
-		responseStatus int
-		wantErr        bool
-	}{
-		{
-			name: "successful set",
-			inputContact: &SupportContact{
-				Name:  "Support Team",
-				Email: "support@example.com",
-				URL:   "https://support.example.com",
-			},
-			responseBody: SupportContact{
-				Name:  "Support Team",
-				Email: "support@example.com",
-				URL:   "https://support.example.com",
-			},
-			responseStatus: http.StatusOK,
-			wantErr:        false,
-		},
-		{
-			name: "environment not found error",
-			inputContact: &SupportContact{
-				Name:  "Support Team",
-				Email: "support@example.com",
-				URL:   "https://support.example.com",
-			},
-			responseBody:   map[string]string{"error": "environment not found"},
-			responseStatus: http.StatusNotFound,
-			wantErr:        true,
-		},
-		{
-			name: "request body required error",
-			inputContact: &SupportContact{
-				Name:  "",
-				Email: "",
-				URL:   "",
-			},
-			responseBody:   map[string]string{"error": "request body required"},
-			responseStatus: http.StatusBadRequest,
-			wantErr:        true,
-		},
+	t.Parallel()
+	svc, srv := newTestService(t)
+	srv.HandleJSON(http.MethodPut, contactPath, http.StatusOK, map[string]any{"name": "N", "email": "n@contoso.com", "url": ""})
+	got, err := svc.Set(context.Background(), "BusinessCentral", "sb", &SupportContact{Name: "N", Email: "n@contoso.com"})
+	if err != nil || got.Email != "n@contoso.com" {
+		t.Fatalf("Set() = %+v, %v", got, err)
 	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				w.WriteHeader(tt.responseStatus)
-				if err := json.NewEncoder(w).Encode(tt.responseBody); err != nil {
-
-					t.Fatalf("Failed to encode response: %v", err)
-
-				}
-			}))
-			defer server.Close()
-
-			mockCred := &mockTokenCredential{token: "test-token"}
-			c := &client.Client{}
-			c.SetCredential(mockCred)
-			c.SetBaseURL(server.URL)
-			c.SetAPIVersion(constants.DefaultAPIVersion)
-			c.SetHTTPClient(&http.Client{})
-
-			svc := NewService(c)
-			_, err := svc.Set(context.Background(), "BusinessCentral", "production", tt.inputContact)
-
-			if (err != nil) != tt.wantErr {
-				t.Errorf("error = %v, wantErr %v", err, tt.wantErr)
-			}
-		})
+	r, _ := srv.LastRequest()
+	var body map[string]any
+	if err := json.Unmarshal(r.Body, &body); err != nil {
+		t.Fatal(err)
+	}
+	if want := map[string]any{"name": "N", "email": "n@contoso.com", "url": ""}; r.Method != http.MethodPut || !reflect.DeepEqual(body, want) {
+		t.Errorf("request = %s %v, want PUT %v", r.Method, body, want)
 	}
 }
 
 func TestIsNotFoundError(t *testing.T) {
-	tests := []struct {
-		name string
+	t.Parallel()
+	for name, tc := range map[string]struct {
 		err  error
 		want bool
 	}{
-		{
-			name: "nil error",
-			err:  nil,
-			want: false,
-		},
-		{
-			name: "resource not found code",
-			err: &client.AdminCenterError{
-				Code:    "ResourceNotFound",
-				Message: "not found",
-			},
-			want: true,
-		},
-		{
-			name: "wrapped environment not found code",
-			err: fmt.Errorf("wrapped: %w", &client.AdminCenterError{
-				Code:    "EnvironmentNotFound",
-				Message: "not found",
-			}),
-			want: true,
-		},
-		{
-			// The real API answers a missing support contact with a bare 404 and no
-			// {code, message} envelope, so Code is empty and only the status identifies it.
-			name: "typed 404 with no error code",
-			err: &client.AdminCenterError{
-				StatusCode: http.StatusNotFound,
-				Status:     "404 Not Found",
-			},
-			want: true,
-		},
-		{
-			// A 404 carried on a wrapped error must still be detected.
-			name: "wrapped typed 404",
-			err: fmt.Errorf("failed to get support contact: %w", &client.AdminCenterError{
-				StatusCode: http.StatusNotFound,
-				Status:     "404 Not Found",
-			}),
-			want: true,
-		},
-		{
-			// Untyped errors are no longer matched on message text: "404" can appear in
-			// a version, an app id or an unrelated message and must not mean not-found.
-			name: "untyped error mentioning 404",
-			err:  fmt.Errorf("dial tcp 10.0.0.404:443: connection refused"),
-			want: false,
-		},
-		{
-			name: "different error",
-			err: &client.AdminCenterError{
-				Code:    "ValidationError",
-				Message: "bad request",
-			},
-			want: false,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := isNotFoundError(tt.err); got != tt.want {
-				t.Errorf("isNotFoundError() = %v, want %v", got, tt.want)
-			}
-		})
+		"nil":                {nil, false},
+		"wrapped helper 404": {fmt.Errorf("w: %w", &client.AdminCenterError{StatusCode: http.StatusNotFound}), true},
+		"helper code":        {&client.AdminCenterError{Code: "ResourceNotFound"}, true},
+		// "404" in a message must not mean not-found.
+		"untyped": {errors.New("dial tcp 10.0.0.404:443: connection refused"), false},
+	} {
+		if got := isNotFoundError(tc.err); got != tc.want {
+			t.Errorf("%s: isNotFoundError() = %v, want %v", name, got, tc.want)
+		}
 	}
 }

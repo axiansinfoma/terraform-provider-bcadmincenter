@@ -34,13 +34,16 @@ output "environment_capacity" {
   }
 }
 
-# Check if we have capacity before creating an environment
-resource "bcadmincenter_environment" "conditional" {
-  count = data.bcadmincenter_quotas.tenant.production_environments_available > 0 ? 1 : 0
-
-  name               = "new-production"
-  application_family = "BusinessCentral"
-  type               = "Production"
-  country_code       = "US"
-  ring_name          = "PROD"
+# Warn when the tenant runs out of capacity. Do not use the *_available
+# attributes in count or for_each of the environments you create: creating an
+# environment lowers the value, and the next plan would remove it again.
+check "environment_capacity" {
+  assert {
+    condition     = data.bcadmincenter_quotas.tenant.production_environments_available >= 0
+    error_message = "The tenant has more production environments than its quota allows."
+  }
+  assert {
+    condition     = data.bcadmincenter_quotas.tenant.sandbox_environments_available > 0
+    error_message = "No sandbox environment can be created: the sandbox quota is used up."
+  }
 }

@@ -208,6 +208,7 @@ func (p *BCAdminCenterProvider) Configure(ctx context.Context, req provider.Conf
 		OIDCRequestURL:                 oidcRequestURL,
 		OIDCRequestToken:               oidcRequestToken,
 		ADOPipelineServiceConnectionID: adoPipelineServiceConnectionID,
+		ProviderVersion:                p.version,
 	}
 
 	bcClient, err := client.NewClient(ctx, config)

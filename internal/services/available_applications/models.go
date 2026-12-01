@@ -3,26 +3,18 @@
 
 package available_applications
 
-// Ring represents a logical ring grouping where environments can be created.
-type Ring struct {
-	Name           string `json:"name"`
-	ProductionRing bool   `json:"productionRing"`
-	FriendlyName   string `json:"friendlyName"`
-}
+import "github.com/axiansinfoma/go-bcadmin"
 
-// CountryRingDetails contains the country code and available rings.
-type CountryRingDetails struct {
-	CountryCode string `json:"countryCode"`
-	Rings       []Ring `json:"rings"`
-}
+// Ring is a release ring of an application family in a country.
+type Ring = bcadmin.Ring
 
-// ApplicationFamily represents an application family and its available countries/regions with rings.
-type ApplicationFamily struct {
-	ApplicationFamily    string               `json:"applicationFamily"`
-	CountriesRingDetails []CountryRingDetails `json:"countriesringDetails"`
-}
+// CountryRingDetails holds the rings available in a country.
+type CountryRingDetails = bcadmin.CountryRingDetails
 
-// AvailableApplicationsResponse represents the API response for available applications.
+// ApplicationFamily is an application family with its countries and rings.
+type ApplicationFamily = bcadmin.ApplicationFamily
+
+// AvailableApplicationsResponse holds the available application families.
 type AvailableApplicationsResponse struct {
-	Value []ApplicationFamily `json:"value"`
+	Value []ApplicationFamily
 }

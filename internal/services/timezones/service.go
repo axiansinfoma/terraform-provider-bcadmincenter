@@ -5,8 +5,9 @@ package timezones
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
+
+	"github.com/axiansinfoma/go-bcadmin"
 
 	"github.com/axiansinfoma/terraform-provider-bcadmincenter/internal/client"
 )
@@ -21,20 +22,12 @@ func NewService(c *client.Client) *Service {
 	return &Service{client: c}
 }
 
-// GetTimeZones retrieves the list of available time zones.
-func (s *Service) GetTimeZones(ctx context.Context) (*TimeZoneResponse, error) {
-	path := "applications/settings/timezones"
-
-	resp, err := s.client.Get(ctx, path)
+// GetTimeZones returns the time zones that can be used for update windows
+// (GET applications/settings/timezones).
+func (s *Service) GetTimeZones(ctx context.Context) ([]bcadmin.TimeZone, error) {
+	tz, err := s.client.Admin().Applications().TimeZones(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get timezones: %w", err)
 	}
-	defer resp.Body.Close()
-
-	var result TimeZoneResponse
-	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
-		return nil, fmt.Errorf("failed to decode response: %w", err)
-	}
-
-	return &result, nil
+	return tz, nil
 }
