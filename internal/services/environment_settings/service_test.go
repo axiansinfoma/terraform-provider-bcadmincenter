@@ -86,6 +86,20 @@ func TestService_GetUpdateSettings(t *testing.T) {
 		t.Errorf("GetUpdateSettings() on 204 = %+v, %v; want nil, nil", got, err)
 	}
 
+	// A null body (documented for an environment without a window) reads as a
+	// window without values, so a refresh clears the window from state.
+	null, nsrv := newTestService(t)
+	nsrv.Handle(http.MethodGet, settingsAt+"upgrade", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte("null"))
+	})
+	if got, err := null.GetUpdateSettings(ctx, family, environment); err != nil || got == nil || *got != (UpdateSettings{}) {
+		t.Errorf("GetUpdateSettings() on null = %+v, %v; want an empty window", got, err)
+	}
+	if _, err := null.GetUpdateSettings(ctx, " ", environment); err == nil {
+		t.Error("blank family: no error")
+	}
+
 	missing, msrv := newTestService(t)
 	handleError(msrv, http.MethodGet, "upgrade", http.StatusNotFound, "EnvironmentNotFound")
 	if _, err := missing.GetUpdateSettings(ctx, family, environment); !client.IsNotFound(err) {
@@ -338,5 +352,21 @@ func TestService_GetTimeZones(t *testing.T) {
 	got, err := svc.GetTimeZones(context.Background())
 	if err != nil || len(got) != 1 || got[0].ID != "UTC" || got[0].CurrentUTCOffset != "+00:00" {
 		t.Errorf("GetTimeZones() = %+v, %v", got, err)
+	}
+}
+
+// TestService_SetAppInsightsKeyNotRetried checks that setting or clearing the key,
+// which restarts the environment, is sent once when the service fails.
+func TestService_SetAppInsightsKeyNotRetried(t *testing.T) {
+	t.Parallel()
+	for _, key := range []string{"InstrumentationKey=00000000-0000-0000-0000-000000000e02", ""} {
+		svc, srv := newTestService(t)
+		handleError(srv, http.MethodPost, "appinsightskey", http.StatusInternalServerError, "Unknown")
+		if err := svc.SetAppInsightsKey(context.Background(), family, environment, key); client.ErrorCode(err) != "Unknown" {
+			t.Errorf("key %q: error = %v", key, err)
+		}
+		if n := len(srv.Requests()); n != 1 {
+			t.Errorf("key %q: sent %d requests, want 1", key, n)
+		}
 	}
 }

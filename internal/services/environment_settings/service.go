@@ -5,6 +5,7 @@ package environmentsettings
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -33,17 +34,40 @@ func (s *Service) settings(applicationFamily, environmentName string) *bcadmin.S
 	return s.client.Admin().Settings(applicationFamily, environmentName)
 }
 
-// GetUpdateSettings retrieves the update window settings for an environment, or nil
-// if none is set.
+// GetUpdateSettings retrieves the update window settings for an environment. It
+// returns nil for a response without content and an UpdateSettings without values
+// for a null body, which the API documents for an environment without a window.
+//
+// go-bcadmin returns nil for both, so this GET goes through the raw request method.
 func (s *Service) GetUpdateSettings(ctx context.Context, applicationFamily, environmentName string) (*UpdateSettings, error) {
-	w, err := s.settings(applicationFamily, environmentName).UpdateWindow(ctx)
-	if err != nil {
+	if err := requireNames(applicationFamily, environmentName); err != nil {
+		return nil, err
+	}
+	var raw json.RawMessage
+	path := client.BuildPath("applications", applicationFamily, "environments", environmentName, "settings", "upgrade")
+	if err := s.client.Admin().Do(ctx, http.MethodGet, path, nil, &raw); err != nil {
 		return nil, fmt.Errorf("failed to get update settings: %w", err)
 	}
-	if w == nil {
+	switch strings.TrimSpace(string(raw)) {
+	case "":
 		return nil, nil
+	case "null":
+		return &UpdateSettings{}, nil
 	}
-	return fromUpdateWindow(w), nil
+	var w bcadmin.UpdateWindow
+	if err := json.Unmarshal(raw, &w); err != nil {
+		return nil, fmt.Errorf("failed to decode update settings: %w", err)
+	}
+	return fromUpdateWindow(&w), nil
+}
+
+// requireNames refuses an empty application family or environment name, which
+// would give a path with an empty segment.
+func requireNames(applicationFamily, environmentName string) error {
+	if strings.TrimSpace(applicationFamily) == "" || strings.TrimSpace(environmentName) == "" {
+		return errors.New("application family and environment name are required")
+	}
+	return nil
 }
 
 // SetUpdateSettings configures the update window for an environment: either the local
@@ -112,8 +136,8 @@ func (s *Service) SetAppInsightsKey(ctx context.Context, applicationFamily, envi
 		}
 		return nil
 	}
-	if strings.TrimSpace(applicationFamily) == "" || strings.TrimSpace(environmentName) == "" {
-		return errors.New("application family and environment name are required")
+	if err := requireNames(applicationFamily, environmentName); err != nil {
+		return err
 	}
 	path := client.BuildPath("applications", applicationFamily, "environments", environmentName, "settings", "appinsightskey")
 	if err := s.client.Admin().Do(ctx, http.MethodPost, path, AppInsightsKeyRequest{Key: ""}, nil); err != nil {
@@ -158,6 +182,9 @@ func (s *Service) ClearSecurityGroup(ctx context.Context, applicationFamily, env
 // go-bcadmin returns a plain bool, which cannot tell "no content" from false, so
 // this GET goes through the raw request method.
 func (s *Service) GetAccessWithM365Licenses(ctx context.Context, applicationFamily, environmentName string) (*AccessWithM365LicensesResponse, error) {
+	if err := requireNames(applicationFamily, environmentName); err != nil {
+		return nil, err
+	}
 	var setting *AccessWithM365LicensesResponse
 	path := client.BuildPath("applications", applicationFamily, "environments", environmentName, "settings", "accesswithm365licenses")
 	err := s.client.Admin().Do(ctx, http.MethodGet, path, nil, &setting)
