@@ -153,9 +153,14 @@ func (s *Service) ClearSecurityGroup(ctx context.Context, applicationFamily, env
 
 // GetAccessWithM365Licenses retrieves whether M365 license access is enabled.
 // Returns nil if the setting is not available on the environment (404 or code
-// ResourceNotFound).
+// ResourceNotFound) or not configured (no content).
+//
+// go-bcadmin returns a plain bool, which cannot tell "no content" from false, so
+// this GET goes through the raw request method.
 func (s *Service) GetAccessWithM365Licenses(ctx context.Context, applicationFamily, environmentName string) (*AccessWithM365LicensesResponse, error) {
-	enabled, err := s.settings(applicationFamily, environmentName).AccessWithM365Licenses(ctx)
+	var setting *AccessWithM365LicensesResponse
+	path := client.BuildPath("applications", applicationFamily, "environments", environmentName, "settings", "accesswithm365licenses")
+	err := s.client.Admin().Do(ctx, http.MethodGet, path, nil, &setting)
 	if err != nil {
 		// The API does not always return the documented {code, message} envelope, so
 		// the status counts as well as the code.
@@ -164,7 +169,7 @@ func (s *Service) GetAccessWithM365Licenses(ctx context.Context, applicationFami
 		}
 		return nil, fmt.Errorf("failed to get M365 license access setting: %w", err)
 	}
-	return &AccessWithM365LicensesResponse{Enabled: enabled}, nil
+	return setting, nil
 }
 
 // SetAccessWithM365Licenses enables or disables M365 license access.

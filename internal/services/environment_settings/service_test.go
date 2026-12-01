@@ -248,6 +248,16 @@ func TestService_AccessWithM365Licenses(t *testing.T) {
 			t.Errorf("%s: GetAccessWithM365Licenses() = %+v, %v; want nil, nil", name, got, err)
 		}
 	}
+	// No content: the setting is not configured.
+	empty, esrv := newTestService(t)
+	handleError(esrv, http.MethodGet, "accesswithm365licenses", http.StatusNoContent, "")
+	if got, err := empty.GetAccessWithM365Licenses(ctx, family, environment); err != nil || got != nil {
+		t.Errorf("GetAccessWithM365Licenses() on 204 = %+v, %v; want nil, nil", got, err)
+	}
+	if call, _ := lastCall(t, esrv); call != "GET "+pathPrefix+"accesswithm365licenses" {
+		t.Errorf("request = %s", call)
+	}
+
 	failing, fsrv := newTestService(t)
 	handleError(fsrv, http.MethodGet, "accesswithm365licenses", http.StatusInternalServerError, "Unknown")
 	if _, err := failing.GetAccessWithM365Licenses(ctx, family, environment); client.ErrorCode(err) != "Unknown" {
@@ -292,6 +302,30 @@ func TestService_AppUpdateCadenceAndPartnerAccess(t *testing.T) {
 	got, err := svc.GetPartnerAccess(ctx, family, environment)
 	if err != nil || got.Status != "AllowSelectedPartnerTenants" || len(got.AllowedPartnerTenantIDs) != 1 {
 		t.Errorf("GetPartnerAccess() = %+v, %v", got, err)
+	}
+
+	// API errors of the setters are passed through.
+	failing, fsrv := newTestService(t)
+	for _, m := range []string{http.MethodPut, http.MethodPost, http.MethodGet} {
+		handleError(fsrv, m, "{name}", http.StatusBadRequest, "EnvironmentNotActive")
+	}
+	for name, call := range map[string]func() error{
+		"cadence": func() error { return failing.SetAppUpdateCadence(ctx, family, environment, "Default") },
+		"partner access": func() error {
+			return failing.SetPartnerAccess(ctx, family, environment, &PartnerAccessRequest{Status: "Disabled"})
+		},
+		"security group": func() error {
+			return failing.SetSecurityGroup(ctx, family, environment, "00000000-0000-0000-0000-000000000e01")
+		},
+		"m365": func() error { return failing.SetAccessWithM365Licenses(ctx, family, environment, true) },
+		"get partner": func() error {
+			_, err := failing.GetPartnerAccess(ctx, family, environment)
+			return err
+		},
+	} {
+		if err := call(); client.ErrorCode(err) != "EnvironmentNotActive" {
+			t.Errorf("%s: error = %v, want the API error", name, err)
+		}
 	}
 }
 
