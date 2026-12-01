@@ -93,12 +93,14 @@ func TestApplicationID(t *testing.T) {
 
 func TestAdminRefusesHTTPInReleaseBuilds(t *testing.T) {
 	t.Parallel()
-	_, err := newAdminClient(&recordingCredential{}, "http://localhost:8080", "v2.29", "")
-	if testingBuild && err != nil {
-		t.Errorf("testing build: http base URL refused: %v", err)
-	}
-	if !testingBuild && err == nil {
-		t.Error("release build: http base URL accepted")
+	for _, u := range []string{"http://localhost:8080", "HTTP://localhost:8080"} {
+		_, err := newAdminClient(&recordingCredential{}, u, "v2.29", "")
+		if testingBuild && err != nil {
+			t.Errorf("testing build: %s refused: %v", u, err)
+		}
+		if !testingBuild && err == nil {
+			t.Errorf("release build: %s accepted", u)
+		}
 	}
 }
 

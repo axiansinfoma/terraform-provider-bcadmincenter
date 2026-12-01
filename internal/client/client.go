@@ -82,8 +82,14 @@ func adminOptions(baseURL, apiVersion, providerVersion string) *bcadmin.ClientOp
 		Retry:     policy.RetryOptions{TryTimeout: requestTimeout},
 		Telemetry: policy.TelemetryOptions{ApplicationID: applicationID(providerVersion)},
 		// validateBaseURL allows http only in testing builds.
-		InsecureAllowCredentialWithHTTP: testingBuild && strings.HasPrefix(baseURL, "http://"),
+		InsecureAllowCredentialWithHTTP: testingBuild && isHTTP(baseURL),
 	}}
+}
+
+// isHTTP reports whether raw is a URL with the http scheme, in any case.
+func isHTTP(raw string) bool {
+	u, err := url.Parse(raw)
+	return err == nil && strings.EqualFold(u.Scheme, "http")
 }
 
 // newAdminClient builds the go-bcadmin client for credential.

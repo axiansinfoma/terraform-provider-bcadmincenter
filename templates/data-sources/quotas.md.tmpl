@@ -43,8 +43,8 @@ output "utilization" {
       data.bcadmincenter_quotas.tenant.sandbox_environments_quota * 100
     )
     storage_pct = (
-      data.bcadmincenter_quotas.tenant.storage_allocated_gb /
-      data.bcadmincenter_quotas.tenant.storage_quota_gb * 100
+      data.bcadmincenter_quotas.tenant.storage_allocated_kb /
+      data.bcadmincenter_quotas.tenant.storage_quota_kb * 100
     )
   }
 }

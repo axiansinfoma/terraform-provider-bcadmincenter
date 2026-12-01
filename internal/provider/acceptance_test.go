@@ -68,6 +68,7 @@ data "bcadmincenter_quotas" "test" {}
 					resource.TestCheckResourceAttr("data.bcadmincenter_quotas.test", "sandbox_environments_quota", "3"),
 					resource.TestCheckResourceAttr("data.bcadmincenter_quotas.test", "production_environments_allocated", "1"),
 					resource.TestCheckResourceAttr("data.bcadmincenter_quotas.test", "production_environments_available", "2"),
+					resource.TestCheckResourceAttr("data.bcadmincenter_quotas.test", "sandbox_environments_allocated", "1"),
 					resource.TestCheckResourceAttr("data.bcadmincenter_quotas.test", "storage_quota_gb", "80"),
 					resource.TestCheckResourceAttr("data.bcadmincenter_quotas.test", "storage_allocated_gb", "20"),
 					resource.TestCheckResourceAttr("data.bcadmincenter_quotas.test", "storage_available_gb", "60"),
@@ -188,8 +189,9 @@ func newMockServer(t *testing.T) *httptest.Server {
 			handleTimezones(w)
 		case r.URL.Path == apiBase+"environments/usedstorage":
 			handleUsedStorage(w)
-		case r.URL.Path == apiBase+"applications/environments",
-			r.URL.Path == apiBase+"applications/BusinessCentral/environments":
+		case r.URL.Path == apiBase+"applications/environments":
+			handleAllEnvironments(w)
+		case r.URL.Path == apiBase+"applications/BusinessCentral/environments":
 			handleEnvironments(w, r)
 		case r.URL.Path == apiBase+"settings/notification/recipients":
 			handleNotificationRecipients(w, r)
@@ -216,10 +218,27 @@ func handleQuotas(w http.ResponseWriter) {
 	_ = json.NewEncoder(w).Encode(resp)
 }
 
+// handleAllEnvironments answers the environment list of all application
+// families, which the quotas data source counts; soft-deleted environments do
+// not count towards the quota.
+func handleAllEnvironments(w http.ResponseWriter) {
+	resp := map[string]interface{}{
+		"value": []map[string]interface{}{
+			{"name": "production", "type": "Production", "applicationFamily": "BusinessCentral", "status": "Active"},
+			{"name": "old-production", "type": "Production", "applicationFamily": "BusinessCentral", "status": "SoftDeleted"},
+			{"name": "sandbox", "type": "Sandbox", "applicationFamily": "BusinessCentral", "status": "Active"},
+		},
+	}
+	w.WriteHeader(http.StatusOK)
+	_ = json.NewEncoder(w).Encode(resp)
+}
+
 func handleUsedStorage(w http.ResponseWriter) {
 	resp := map[string]interface{}{
 		"value": []map[string]interface{}{
 			{"environmentName": "production", "environmentType": "Production", "applicationFamily": "BusinessCentral", "databaseStorageInKilobytes": 20971520},
+			// -1: the API could not calculate the storage; left out with a warning.
+			{"environmentName": "sandbox", "environmentType": "Sandbox", "applicationFamily": "BusinessCentral", "databaseStorageInKilobytes": -1},
 		},
 	}
 	w.WriteHeader(http.StatusOK)
