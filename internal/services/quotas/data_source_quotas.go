@@ -67,7 +67,7 @@ func (d *QuotasDataSource) Schema(_ context.Context, _ datasource.SchemaRequest,
 				Computed:    true,
 			},
 			"production_environments_allocated": schema.Int64Attribute{
-				Description: "Number of production environments in the tenant's environment list",
+				Description: "Number of production environments in the tenant's environment list, without soft-deleted environments (they do not count towards the quota)",
 				Computed:    true,
 			},
 			"production_environments_available": schema.Int64Attribute{
@@ -79,7 +79,7 @@ func (d *QuotasDataSource) Schema(_ context.Context, _ datasource.SchemaRequest,
 				Computed:    true,
 			},
 			"sandbox_environments_allocated": schema.Int64Attribute{
-				Description: "Number of sandbox environments in the tenant's environment list",
+				Description: "Number of sandbox environments in the tenant's environment list, without soft-deleted environments (they do not count towards the quota)",
 				Computed:    true,
 			},
 			"sandbox_environments_available": schema.Int64Attribute{
@@ -91,11 +91,11 @@ func (d *QuotasDataSource) Schema(_ context.Context, _ datasource.SchemaRequest,
 				Computed:    true,
 			},
 			"storage_allocated_gb": schema.Int64Attribute{
-				Description: "Database storage used by all environments in gigabytes (rounded down); see storage_allocated_kb for the exact value",
+				Description: "Database storage used by all environments in gigabytes (rounded down); see storage_allocated_kb for the exact value. Environments whose storage the API cannot report are left out, with a warning",
 				Computed:    true,
 			},
 			"storage_available_gb": schema.Int64Attribute{
-				Description: "Storage available in gigabytes (quota - allocated, rounded down)",
+				Description: "Storage available in gigabytes (quota - allocated, rounded down; negative when the quota is exceeded)",
 				Computed:    true,
 			},
 			"storage_default_kb": schema.Int64Attribute{
@@ -115,7 +115,7 @@ func (d *QuotasDataSource) Schema(_ context.Context, _ datasource.SchemaRequest,
 				Computed:    true,
 			},
 			"storage_allocated_kb": schema.Int64Attribute{
-				Description: "Database storage used by all environments in kilobytes",
+				Description: "Database storage used by all environments in kilobytes. Environments whose storage the API cannot report are left out, with a warning",
 				Computed:    true,
 			},
 		},
@@ -169,9 +169,16 @@ func (d *QuotasDataSource) Read(ctx context.Context, req datasource.ReadRequest,
 	state.SandboxEnvironmentsAllocated = types.Int64Value(result.SandboxEnvironmentsAllocated)
 	state.SandboxEnvironmentsAvailable = types.Int64Value(result.SandboxEnvironmentsQuota - result.SandboxEnvironmentsAllocated)
 
-	state.StorageQuotaGB = types.Int64Value(result.StorageQuotaKB / kilobytesPerGB)
-	state.StorageAllocatedGB = types.Int64Value(result.StorageAllocatedKB / kilobytesPerGB)
-	state.StorageAvailableGB = types.Int64Value((result.StorageQuotaKB - result.StorageAllocatedKB) / kilobytesPerGB)
+	state.StorageQuotaGB = types.Int64Value(gigabytes(result.StorageQuotaKB))
+	state.StorageAllocatedGB = types.Int64Value(gigabytes(result.StorageAllocatedKB))
+	state.StorageAvailableGB = types.Int64Value(gigabytes(result.StorageQuotaKB - result.StorageAllocatedKB))
+	if result.StorageUnknownEnvironments > 0 {
+		resp.Diagnostics.AddWarning(
+			"Used Storage Incomplete",
+			fmt.Sprintf("The Admin Center API could not report the used storage of %d environment(s); "+
+				"storage_allocated_* leaves them out and storage_available_* is too high.", result.StorageUnknownEnvironments),
+		)
+	}
 
 	state.StorageDefaultKB = types.Int64Value(result.StorageDefaultKB)
 	state.StorageUserLicensesKB = types.Int64Value(result.StorageUserLicensesKB)

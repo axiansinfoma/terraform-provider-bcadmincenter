@@ -53,24 +53,42 @@ func (c *Client) Admin() *bcadmin.Client {
 	return c.admin
 }
 
-// newAdminClient builds the go-bcadmin client for credential. The token scope
-// is the Business Central resource ID, as for the request helpers.
-func newAdminClient(credential azcore.TokenCredential, baseURL, apiVersion, providerVersion string) (*bcadmin.Client, error) {
-	applicationID := "terraform-provider-bcadmincenter"
-	if providerVersion != "" {
-		applicationID += "/" + providerVersion
+// userAgentID is the provider's part of the User-Agent header. azcore keeps
+// at most maxApplicationID characters of it.
+const (
+	userAgentID      = "tf-bcadmincenter"
+	maxApplicationID = 24
+)
+
+// applicationID returns the User-Agent application ID for providerVersion,
+// leaving the version out if it does not fit.
+func applicationID(providerVersion string) string {
+	if id := userAgentID + "/" + providerVersion; providerVersion != "" && len(id) <= maxApplicationID {
+		return id
 	}
-	opts := &bcadmin.ClientOptions{ClientOptions: azcore.ClientOptions{
+	return userAgentID
+}
+
+// adminOptions returns the go-bcadmin options for the provider: the base URL
+// and the Business Central resource ID as token audience (the scope of the
+// request helpers), the API version, a 30 s limit per try, and the provider
+// version in the User-Agent. http base URLs are allowed only in testing builds.
+func adminOptions(baseURL, apiVersion, providerVersion string) *bcadmin.ClientOptions {
+	return &bcadmin.ClientOptions{ClientOptions: azcore.ClientOptions{
 		APIVersion: apiVersion,
 		Cloud: cloud.Configuration{Services: map[cloud.ServiceName]cloud.ServiceConfiguration{
 			bcadmin.ServiceName: {Endpoint: baseURL, Audience: constants.BusinessCentralResourceID},
 		}},
 		Retry:     policy.RetryOptions{TryTimeout: requestTimeout},
-		Telemetry: policy.TelemetryOptions{ApplicationID: applicationID},
+		Telemetry: policy.TelemetryOptions{ApplicationID: applicationID(providerVersion)},
 		// validateBaseURL allows http only in testing builds.
 		InsecureAllowCredentialWithHTTP: testingBuild && strings.HasPrefix(baseURL, "http://"),
 	}}
-	admin, err := bcadmin.NewClient(credential, opts)
+}
+
+// newAdminClient builds the go-bcadmin client for credential.
+func newAdminClient(credential azcore.TokenCredential, baseURL, apiVersion, providerVersion string) (*bcadmin.Client, error) {
+	admin, err := bcadmin.NewClient(credential, adminOptions(baseURL, apiVersion, providerVersion))
 	if err != nil {
 		return nil, fmt.Errorf("failed to create Admin Center client: %w", err)
 	}

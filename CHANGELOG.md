@@ -1,11 +1,12 @@
 ## 0.3.0 (Unreleased)
 
 ENHANCEMENTS:
-* provider: quotas, time zones, available applications, authorized Entra apps, notification recipients and support contacts are read and written through the [go-bcadmin](https://github.com/axiansinfoma/go-bcadmin) client. Throttled requests (429, and 503 with `Retry-After`) are retried, list responses are followed across pages, and requests carry a `User-Agent` with the provider version. Requests that create something (such as a notification recipient) are still not retried after a server error ([#119](https://github.com/axiansinfoma/terraform-provider-bcadmincenter/pull/119))
+* provider: quotas, time zones, available applications, authorized Entra apps, notification recipients and support contacts are read and written through the [go-bcadmin](https://github.com/axiansinfoma/go-bcadmin) client. Reads, updates and deletes are retried up to 3 times on 408, 429, 500, 502, 503 and 504 (honouring `Retry-After`), with each try limited to 30 seconds, so a failing request can take a few minutes before it errors. Requests that create something (such as a notification recipient) are retried only on 429 and 503 with `Retry-After`. List responses are followed across pages, and requests carry `tf-bcadmincenter/<version>` in the `User-Agent` ([#119](https://github.com/axiansinfoma/terraform-provider-bcadmincenter/pull/119))
 * data-source/bcadmincenter_quotas: add `storage_default_kb`, `storage_user_licenses_kb`, `storage_additional_capacity_kb`, `storage_quota_kb` and `storage_allocated_kb` with the exact values of the API ([#119](https://github.com/axiansinfoma/terraform-provider-bcadmincenter/pull/119))
 
 BUG FIXES:
-* data-source/bcadmincenter_quotas: all values were `0`. The data source decoded fields the Admin Center API does not return; it now reads the documented quotas, counts the allocated environments from the environment list and sums the used storage of all environments ([#119](https://github.com/axiansinfoma/terraform-provider-bcadmincenter/pull/119))
+* data-source/bcadmincenter_quotas: all values were `0`. The data source decoded fields the Admin Center API does not return; it now reads the documented quotas, counts the allocated environments from the environment list (without soft-deleted ones, which do not count towards the quota) and sums the used storage of all environments. Environments whose storage the API cannot report are left out with a warning ([#119](https://github.com/axiansinfoma/terraform-provider-bcadmincenter/pull/119))
+* data-source/bcadmincenter_quotas: the examples no longer derive an environment's `count` from `*_available`. With real values, creating the environment lowered the available count and the next plan destroyed it again; the examples use a `check` block instead ([#119](https://github.com/axiansinfoma/terraform-provider-bcadmincenter/pull/119))
 
 ## 0.2.1
 

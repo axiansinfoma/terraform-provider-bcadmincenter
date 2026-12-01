@@ -24,8 +24,9 @@ func NewService(c *client.Client) *Service {
 
 // GetQuotas returns the tenant's environment and storage limits
 // (GET environments/quotas) and how much of them is in use: the environments
-// of each type in the environment list and the database storage used by all
-// environments (GET environments/usedstorage).
+// of each type in the environment list (soft-deleted environments do not count
+// towards the quota) and the database storage used by all environments
+// (GET environments/usedstorage).
 func (s *Service) GetQuotas(ctx context.Context) (*Quotas, error) {
 	admin := s.client.Admin()
 	q, err := admin.Tenant().Quotas(ctx)
@@ -49,6 +50,9 @@ func (s *Service) GetQuotas(ctx context.Context) (*Quotas, error) {
 		StorageQuotaKB:              q.StorageInKilobytes.Total,
 	}
 	for _, e := range envs {
+		if e.Status.Is(bcadmin.EnvironmentStatusSoftDeleted) || e.Status.Is(bcadmin.EnvironmentStatusSoftDeleting) {
+			continue
+		}
 		switch {
 		case e.Type.Is(bcadmin.EnvironmentTypeProduction):
 			out.ProductionEnvironmentsAllocated++
@@ -57,6 +61,12 @@ func (s *Service) GetQuotas(ctx context.Context) (*Quotas, error) {
 		}
 	}
 	for _, u := range used {
+		// The API reports -1 when it cannot calculate the storage (and, before
+		// v2.26, for databases over 2 TB).
+		if u.DatabaseStorageInKilobytes < 0 {
+			out.StorageUnknownEnvironments++
+			continue
+		}
 		out.StorageAllocatedKB += u.DatabaseStorageInKilobytes
 	}
 	return out, nil
