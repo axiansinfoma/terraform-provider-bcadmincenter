@@ -96,8 +96,20 @@ func TestService_GetUpdateSettings(t *testing.T) {
 	if got, err := null.GetUpdateSettings(ctx, family, environment); err != nil || got == nil || *got != (UpdateSettings{}) {
 		t.Errorf("GetUpdateSettings() on null = %+v, %v; want an empty window", got, err)
 	}
-	if _, err := null.GetUpdateSettings(ctx, " ", environment); err == nil {
-		t.Error("blank family: no error")
+	for _, name := range []string{" ", "a/b", `a\b`, "a\nb"} {
+		if _, err := null.GetUpdateSettings(ctx, family, name); err == nil {
+			t.Errorf("environment name %q: no error", name)
+		}
+	}
+
+	// UTC times the resource does not use stay strings, so an unusual format does
+	// not fail the read.
+	odd, osrv := newTestService(t)
+	osrv.HandleJSON(http.MethodGet, settingsAt+"upgrade", http.StatusOK, map[string]any{
+		"preferredStartTime": "22:00", "preferredEndTime": "06:00", "timeZoneId": "UTC", "preferredStartTimeUtc": "12/01/2026 22:00:00",
+	})
+	if got, err := odd.GetUpdateSettings(ctx, family, environment); err != nil || *got.PreferredStartTime != "22:00" || *got.PreferredStartTimeUTC != "12/01/2026 22:00:00" {
+		t.Errorf("GetUpdateSettings() with an unusual UTC time = %+v, %v", got, err)
 	}
 
 	missing, msrv := newTestService(t)
@@ -270,6 +282,16 @@ func TestService_AccessWithM365Licenses(t *testing.T) {
 	}
 	if call, _ := lastCall(t, esrv); call != "GET "+pathPrefix+"accesswithm365licenses" {
 		t.Errorf("request = %s", call)
+	}
+
+	// A null body reads as disabled, as a JSON null decoded into the setting did.
+	null, nsrv := newTestService(t)
+	nsrv.Handle(http.MethodGet, settingsAt+"accesswithm365licenses", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte("null"))
+	})
+	if got, err := null.GetAccessWithM365Licenses(ctx, family, environment); err != nil || got == nil || got.Enabled {
+		t.Errorf("GetAccessWithM365Licenses() on null = %+v, %v; want disabled", got, err)
 	}
 
 	failing, fsrv := newTestService(t)

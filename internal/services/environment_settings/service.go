@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/axiansinfoma/go-bcadmin"
 
@@ -54,18 +55,26 @@ func (s *Service) GetUpdateSettings(ctx context.Context, applicationFamily, envi
 	case "null":
 		return &UpdateSettings{}, nil
 	}
-	var w bcadmin.UpdateWindow
-	if err := json.Unmarshal(raw, &w); err != nil {
+	// The UTC times stay strings, as the resource does not use them; a format
+	// go-bcadmin could not parse must not fail the read.
+	var settings UpdateSettings
+	if err := json.Unmarshal(raw, &settings); err != nil {
 		return nil, fmt.Errorf("failed to decode update settings: %w", err)
 	}
-	return fromUpdateWindow(&w), nil
+	return &settings, nil
 }
 
-// requireNames refuses an empty application family or environment name, which
-// would give a path with an empty segment.
+// requireNames checks the application family and environment name of a raw
+// request like go-bcadmin's own methods do: they must not be blank or contain
+// "/", "\" or control characters.
 func requireNames(applicationFamily, environmentName string) error {
-	if strings.TrimSpace(applicationFamily) == "" || strings.TrimSpace(environmentName) == "" {
-		return errors.New("application family and environment name are required")
+	for _, name := range []string{applicationFamily, environmentName} {
+		if strings.TrimSpace(name) == "" {
+			return errors.New("application family and environment name are required")
+		}
+		if strings.ContainsAny(name, "/\\") || strings.ContainsFunc(name, unicode.IsControl) {
+			return fmt.Errorf("invalid application family or environment name %q", name)
+		}
 	}
 	return nil
 }
@@ -185,9 +194,9 @@ func (s *Service) GetAccessWithM365Licenses(ctx context.Context, applicationFami
 	if err := requireNames(applicationFamily, environmentName); err != nil {
 		return nil, err
 	}
-	var setting *AccessWithM365LicensesResponse
+	var raw json.RawMessage
 	path := client.BuildPath("applications", applicationFamily, "environments", environmentName, "settings", "accesswithm365licenses")
-	err := s.client.Admin().Do(ctx, http.MethodGet, path, nil, &setting)
+	err := s.client.Admin().Do(ctx, http.MethodGet, path, nil, &raw)
 	if err != nil {
 		// The API does not always return the documented {code, message} envelope, so
 		// the status counts as well as the code.
@@ -196,7 +205,14 @@ func (s *Service) GetAccessWithM365Licenses(ctx context.Context, applicationFami
 		}
 		return nil, fmt.Errorf("failed to get M365 license access setting: %w", err)
 	}
-	return setting, nil
+	if len(strings.TrimSpace(string(raw))) == 0 {
+		return nil, nil // No content: not configured.
+	}
+	var setting AccessWithM365LicensesResponse
+	if err := json.Unmarshal(raw, &setting); err != nil {
+		return nil, fmt.Errorf("failed to decode M365 license access setting: %w", err)
+	}
+	return &setting, nil
 }
 
 // SetAccessWithM365Licenses enables or disables M365 license access.
