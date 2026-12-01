@@ -42,7 +42,9 @@ type Client struct {
 const requestTimeout = 30 * time.Second
 
 // New returns a Client for tenantID that sends its requests through admin.
-// Tests use it with a bcadmintest server; the provider uses NewClient.
+// Tests use it with a bcadmintest server; the provider uses NewClient. The
+// client has no credential or base URL for the request helpers, so it only
+// serves services that use Admin.
 func New(admin *bcadmin.Client, tenantID string) *Client {
 	return &Client{admin: admin, tenantID: tenantID}
 }

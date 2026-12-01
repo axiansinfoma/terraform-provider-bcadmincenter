@@ -122,3 +122,36 @@ func TestService_GetNotificationSettings(t *testing.T) {
 		t.Errorf("GetNotificationSettings() = %+v, %v", got, err)
 	}
 }
+
+// TestService_InvalidInput checks that invalid input is refused before any
+// request is sent.
+func TestService_InvalidInput(t *testing.T) {
+	t.Parallel()
+	svc, srv := newTestService(t)
+	ctx := context.Background()
+	if _, err := svc.Create(ctx, "admin@contoso.com", ""); err == nil {
+		t.Error("Create() with an empty name: no error")
+	}
+	if _, err := svc.Create(ctx, "", "Admin"); err == nil {
+		t.Error("Create() with an empty email: no error")
+	}
+	if err := svc.Delete(ctx, ""); err == nil {
+		t.Error("Delete() with an empty ID: no error")
+	}
+	if n := len(srv.Requests()); n != 0 {
+		t.Errorf("invalid input sent %d requests", n)
+	}
+}
+
+// TestService_DeleteNotFound checks that deleting a missing recipient gives
+// an error the resource treats as already deleted.
+func TestService_DeleteNotFound(t *testing.T) {
+	t.Parallel()
+	svc, srv := newTestService(t)
+	srv.Handle(http.MethodDelete, "settings/notification/recipients/{id}", func(w http.ResponseWriter, _ *http.Request) {
+		bcadmintest.WriteError(w, http.StatusNotFound, "NotFound", "recipient not found")
+	})
+	if err := svc.Delete(context.Background(), recipientA); !client.IsNotFound(err) {
+		t.Errorf("Delete() error = %v, want a not found error", err)
+	}
+}
