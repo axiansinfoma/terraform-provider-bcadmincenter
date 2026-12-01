@@ -3,9 +3,7 @@
 
 package environmentsupportcontact
 
-// SupportContact represents the support contact information for an environment.
-type SupportContact struct {
-	Name  string `json:"name"`  // The name of the support contact
-	Email string `json:"email"` // The email address of the support contact
-	URL   string `json:"url"`   // A freeform URL for additional support contact information such as a support website
-}
+import "github.com/axiansinfoma/go-bcadmin"
+
+// SupportContact is the contact shown to users of an environment for support.
+type SupportContact = bcadmin.SupportContact

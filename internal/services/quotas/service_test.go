@@ -5,99 +5,56 @@ package quotas
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
-	"net/http/httptest"
 	"testing"
 
-	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
-	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
+	"github.com/axiansinfoma/go-bcadmin"
+	"github.com/axiansinfoma/go-bcadmin/bcadmintest"
+
 	"github.com/axiansinfoma/terraform-provider-bcadmincenter/internal/client"
-	"github.com/axiansinfoma/terraform-provider-bcadmincenter/internal/constants"
 )
 
-// mockTokenCredential implements azcore.TokenCredential for testing.
-type mockTokenCredential struct {
-	token string
-}
-
-func (m *mockTokenCredential) GetToken(ctx context.Context, options policy.TokenRequestOptions) (azcore.AccessToken, error) {
-	return azcore.AccessToken{
-		Token: m.token,
-	}, nil
-}
-
 func TestService_GetQuotas(t *testing.T) {
-	tests := []struct {
-		name           string
-		responseBody   interface{}
-		responseStatus int
-		wantErr        bool
-		validateResult func(*testing.T, *QuotasResponse)
-	}{
-		{
-			name: "successful response",
-			responseBody: QuotasResponse{
-				ProductionEnvironmentsQuota:     3,
-				ProductionEnvironmentsAllocated: 1,
-				SandboxEnvironmentsQuota:        10,
-				SandboxEnvironmentsAllocated:    5,
-				StorageQuotaGB:                  100,
-				StorageAllocatedGB:              25,
-			},
-			responseStatus: http.StatusOK,
-			wantErr:        false,
-			validateResult: func(t *testing.T, result *QuotasResponse) {
-				if result.ProductionEnvironmentsQuota != 3 {
-					t.Errorf("expected 3 production environments quota, got %d", result.ProductionEnvironmentsQuota)
-				}
-				if result.SandboxEnvironmentsQuota != 10 {
-					t.Errorf("expected 10 sandbox environments quota, got %d", result.SandboxEnvironmentsQuota)
-				}
-			},
+	t.Parallel()
+	srv := bcadmintest.NewServer(t)
+	srv.HandleJSON(http.MethodGet, "environments/quotas", http.StatusOK, map[string]any{
+		"environmentsCount": map[string]int{"production": 3, "sandbox": 10},
+		"storageInKilobytes": map[string]int64{
+			"default": 83886080, "userLicenses": 10485760, "additionalCapacity": 0, "total": 94371840,
 		},
-		{
-			name:           "not found error",
-			responseBody:   map[string]string{"error": "not found"},
-			responseStatus: http.StatusNotFound,
-			wantErr:        true,
-		},
+	})
+	srv.HandleJSON(http.MethodGet, "environments/usedstorage", http.StatusOK, map[string]any{"value": []map[string]any{
+		{"environmentName": "Production", "environmentType": "Production", "databaseStorageInKilobytes": 2097152},
+		{"environmentName": "Sandbox", "environmentType": "Sandbox", "databaseStorageInKilobytes": 1048576},
+	}})
+	envs := srv.EnableEnvironments()
+	envs.Add(bcadmin.Environment{Name: "Production", Type: bcadmin.EnvironmentTypeProduction})
+	envs.Add(bcadmin.Environment{Name: "Sandbox", Type: bcadmin.EnvironmentTypeSandbox})
+	envs.Add(bcadmin.Environment{Name: "Sandbox2", Type: "sandbox"})
+
+	got, err := NewService(client.New(srv.NewClient(t), "")).GetQuotas(context.Background())
+	if err != nil {
+		t.Fatal(err)
 	}
+	want := Quotas{
+		ProductionEnvironmentsQuota: 3, SandboxEnvironmentsQuota: 10,
+		ProductionEnvironmentsAllocated: 1, SandboxEnvironmentsAllocated: 2,
+		StorageDefaultKB: 83886080, StorageUserLicensesKB: 10485760, StorageQuotaKB: 94371840,
+		StorageAllocatedKB: 3145728,
+	}
+	if *got != want {
+		t.Errorf("GetQuotas() = %+v, want %+v", *got, want)
+	}
+}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			// Create mock server.
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				w.WriteHeader(tt.responseStatus)
-				if err := json.NewEncoder(w).Encode(tt.responseBody); err != nil {
-
-					t.Fatalf("Failed to encode response: %v", err)
-
-				}
-			}))
-			defer server.Close()
-
-			// Create client with mock server.
-			mockCred := &mockTokenCredential{token: "test-token"}
-			c := &client.Client{}
-			c.SetCredential(mockCred)
-			c.SetBaseURL(server.URL)
-			c.SetAPIVersion(constants.DefaultAPIVersion)
-			c.SetHTTPClient(&http.Client{})
-
-			// Test the method.
-			svc := NewService(c)
-			result, err := svc.GetQuotas(context.Background())
-
-			// Assert results.
-			if (err != nil) != tt.wantErr {
-				t.Errorf("error = %v, wantErr %v", err, tt.wantErr)
-				return
-			}
-
-			if !tt.wantErr && tt.validateResult != nil {
-				tt.validateResult(t, result)
-			}
-		})
+func TestService_GetQuotasError(t *testing.T) {
+	t.Parallel()
+	srv := bcadmintest.NewServer(t)
+	srv.Handle(http.MethodGet, "environments/quotas", func(w http.ResponseWriter, _ *http.Request) {
+		bcadmintest.WriteError(w, http.StatusForbidden, "Forbidden", "not allowed")
+	})
+	_, err := NewService(client.New(srv.NewClient(t), "")).GetQuotas(context.Background())
+	if bcadmin.ErrorCode(err) != "Forbidden" {
+		t.Errorf("error = %v, want the API error", err)
 	}
 }

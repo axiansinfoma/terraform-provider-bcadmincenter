@@ -5,7 +5,6 @@ package available_applications
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 
 	"github.com/axiansinfoma/terraform-provider-bcadmincenter/internal/client"
@@ -23,22 +22,14 @@ func NewService(c *client.Client) *Service {
 	}
 }
 
-// GetAvailableApplications retrieves the list of available application families with their countries and rings.
+// GetAvailableApplications retrieves the available application families with their
+// countries and rings (GET applications/).
 func (s *Service) GetAvailableApplications(ctx context.Context) (*AvailableApplicationsResponse, error) {
-	path := "applications/"
-
-	resp, err := s.client.Get(ctx, path)
+	families, err := s.client.Admin().Applications().Families(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get available applications: %w", err)
 	}
-	defer resp.Body.Close()
-
-	var appList AvailableApplicationsResponse
-	if err := json.NewDecoder(resp.Body).Decode(&appList); err != nil {
-		return nil, fmt.Errorf("failed to decode response: %w", err)
-	}
-
-	return &appList, nil
+	return &AvailableApplicationsResponse{Value: families}, nil
 }
 
 // GetApplicationFamily retrieves information about a specific application family by name.

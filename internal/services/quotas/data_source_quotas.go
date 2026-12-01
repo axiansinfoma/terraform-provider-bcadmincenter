@@ -41,6 +41,11 @@ type QuotasDataSourceModel struct {
 	StorageQuotaGB                  types.Int64  `tfsdk:"storage_quota_gb"`
 	StorageAllocatedGB              types.Int64  `tfsdk:"storage_allocated_gb"`
 	StorageAvailableGB              types.Int64  `tfsdk:"storage_available_gb"`
+	StorageDefaultKB                types.Int64  `tfsdk:"storage_default_kb"`
+	StorageUserLicensesKB           types.Int64  `tfsdk:"storage_user_licenses_kb"`
+	StorageAdditionalCapacityKB     types.Int64  `tfsdk:"storage_additional_capacity_kb"`
+	StorageQuotaKB                  types.Int64  `tfsdk:"storage_quota_kb"`
+	StorageAllocatedKB              types.Int64  `tfsdk:"storage_allocated_kb"`
 }
 
 // Metadata returns the data source type name.
@@ -62,7 +67,7 @@ func (d *QuotasDataSource) Schema(_ context.Context, _ datasource.SchemaRequest,
 				Computed:    true,
 			},
 			"production_environments_allocated": schema.Int64Attribute{
-				Description: "Number of production environments currently allocated",
+				Description: "Number of production environments in the tenant's environment list",
 				Computed:    true,
 			},
 			"production_environments_available": schema.Int64Attribute{
@@ -74,7 +79,7 @@ func (d *QuotasDataSource) Schema(_ context.Context, _ datasource.SchemaRequest,
 				Computed:    true,
 			},
 			"sandbox_environments_allocated": schema.Int64Attribute{
-				Description: "Number of sandbox environments currently allocated",
+				Description: "Number of sandbox environments in the tenant's environment list",
 				Computed:    true,
 			},
 			"sandbox_environments_available": schema.Int64Attribute{
@@ -82,15 +87,35 @@ func (d *QuotasDataSource) Schema(_ context.Context, _ datasource.SchemaRequest,
 				Computed:    true,
 			},
 			"storage_quota_gb": schema.Int64Attribute{
-				Description: "Total storage quota in gigabytes",
+				Description: "Total storage quota in gigabytes (1 GB = 1024 x 1024 KB, rounded down); see storage_quota_kb for the exact value",
 				Computed:    true,
 			},
 			"storage_allocated_gb": schema.Int64Attribute{
-				Description: "Storage currently allocated in gigabytes",
+				Description: "Database storage used by all environments in gigabytes (rounded down); see storage_allocated_kb for the exact value",
 				Computed:    true,
 			},
 			"storage_available_gb": schema.Int64Attribute{
-				Description: "Storage available in gigabytes (quota - allocated)",
+				Description: "Storage available in gigabytes (quota - allocated, rounded down)",
+				Computed:    true,
+			},
+			"storage_default_kb": schema.Int64Attribute{
+				Description: "Storage allowed by default in kilobytes",
+				Computed:    true,
+			},
+			"storage_user_licenses_kb": schema.Int64Attribute{
+				Description: "Storage allowed based on the number of user licenses in kilobytes",
+				Computed:    true,
+			},
+			"storage_additional_capacity_kb": schema.Int64Attribute{
+				Description: "Storage allowed based on purchased capacity add-ons in kilobytes",
+				Computed:    true,
+			},
+			"storage_quota_kb": schema.Int64Attribute{
+				Description: "Total storage quota in kilobytes",
+				Computed:    true,
+			},
+			"storage_allocated_kb": schema.Int64Attribute{
+				Description: "Database storage used by all environments in kilobytes",
 				Computed:    true,
 			},
 		},
@@ -136,17 +161,23 @@ func (d *QuotasDataSource) Read(ctx context.Context, req datasource.ReadRequest,
 	state.ID = types.StringValue("quotas")
 
 	// Map response to state.
-	state.ProductionEnvironmentsQuota = types.Int64Value(int64(result.ProductionEnvironmentsQuota))
-	state.ProductionEnvironmentsAllocated = types.Int64Value(int64(result.ProductionEnvironmentsAllocated))
-	state.ProductionEnvironmentsAvailable = types.Int64Value(int64(result.ProductionEnvironmentsQuota - result.ProductionEnvironmentsAllocated))
+	state.ProductionEnvironmentsQuota = types.Int64Value(result.ProductionEnvironmentsQuota)
+	state.ProductionEnvironmentsAllocated = types.Int64Value(result.ProductionEnvironmentsAllocated)
+	state.ProductionEnvironmentsAvailable = types.Int64Value(result.ProductionEnvironmentsQuota - result.ProductionEnvironmentsAllocated)
 
-	state.SandboxEnvironmentsQuota = types.Int64Value(int64(result.SandboxEnvironmentsQuota))
-	state.SandboxEnvironmentsAllocated = types.Int64Value(int64(result.SandboxEnvironmentsAllocated))
-	state.SandboxEnvironmentsAvailable = types.Int64Value(int64(result.SandboxEnvironmentsQuota - result.SandboxEnvironmentsAllocated))
+	state.SandboxEnvironmentsQuota = types.Int64Value(result.SandboxEnvironmentsQuota)
+	state.SandboxEnvironmentsAllocated = types.Int64Value(result.SandboxEnvironmentsAllocated)
+	state.SandboxEnvironmentsAvailable = types.Int64Value(result.SandboxEnvironmentsQuota - result.SandboxEnvironmentsAllocated)
 
-	state.StorageQuotaGB = types.Int64Value(int64(result.StorageQuotaGB))
-	state.StorageAllocatedGB = types.Int64Value(int64(result.StorageAllocatedGB))
-	state.StorageAvailableGB = types.Int64Value(int64(result.StorageQuotaGB - result.StorageAllocatedGB))
+	state.StorageQuotaGB = types.Int64Value(result.StorageQuotaKB / kilobytesPerGB)
+	state.StorageAllocatedGB = types.Int64Value(result.StorageAllocatedKB / kilobytesPerGB)
+	state.StorageAvailableGB = types.Int64Value((result.StorageQuotaKB - result.StorageAllocatedKB) / kilobytesPerGB)
+
+	state.StorageDefaultKB = types.Int64Value(result.StorageDefaultKB)
+	state.StorageUserLicensesKB = types.Int64Value(result.StorageUserLicensesKB)
+	state.StorageAdditionalCapacityKB = types.Int64Value(result.StorageAdditionalCapacityKB)
+	state.StorageQuotaKB = types.Int64Value(result.StorageQuotaKB)
+	state.StorageAllocatedKB = types.Int64Value(result.StorageAllocatedKB)
 
 	// Set state.
 	diags := resp.State.Set(ctx, &state)

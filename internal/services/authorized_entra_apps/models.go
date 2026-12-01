@@ -3,21 +3,10 @@
 
 package authorized_entra_apps
 
-// AuthorizedApp represents an authorized Microsoft Entra app from the Admin Center API.
-type AuthorizedApp struct {
-	AppID                 string `json:"appId"`
-	IsAdminConsentGranted bool   `json:"isAdminConsentGranted"`
-}
+import "github.com/axiansinfoma/go-bcadmin"
 
-// AuthorizedAppsResponse represents the response from the list authorized apps endpoint.
-type AuthorizedAppsResponse []AuthorizedApp
+// AuthorizedApp is a Microsoft Entra app authorized to call the Admin Center API.
+type AuthorizedApp = bcadmin.AuthorizedApp
 
-// ManageableTenant represents a tenant that an app can manage.
-type ManageableTenant struct {
-	EntraTenantID string `json:"entraTenantId"`
-}
-
-// ManageableTenantsResponse represents the response from the manageable tenants endpoint.
-type ManageableTenantsResponse struct {
-	Value []ManageableTenant `json:"value"`
-}
+// ManageableTenant is a tenant in which the calling app is authorized.
+type ManageableTenant = bcadmin.ManageableTenant

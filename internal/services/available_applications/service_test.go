@@ -5,32 +5,13 @@ package available_applications
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
-	"net/http/httptest"
 	"testing"
 
-	"github.com/axiansinfoma/terraform-provider-bcadmincenter/internal/constants"
+	"github.com/axiansinfoma/go-bcadmin/bcadmintest"
 
-	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
-	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
 	"github.com/axiansinfoma/terraform-provider-bcadmincenter/internal/client"
 )
-
-// mockTokenCredential implements azcore.TokenCredential for testing.
-type mockTokenCredential struct {
-	token string
-	err   error
-}
-
-func (m *mockTokenCredential) GetToken(ctx context.Context, options policy.TokenRequestOptions) (azcore.AccessToken, error) {
-	if m.err != nil {
-		return azcore.AccessToken{}, m.err
-	}
-	return azcore.AccessToken{
-		Token: m.token,
-	}, nil
-}
 
 func TestService_GetAvailableApplications(t *testing.T) {
 	tests := []struct {
@@ -146,39 +127,7 @@ func TestService_GetAvailableApplications(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			// Create a test server.
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				// Verify the request path.
-				expectedPath := "/admin/" + constants.DefaultAPIVersion + "/applications/"
-				if r.URL.Path != expectedPath {
-					t.Errorf("Expected path %s, got %s", expectedPath, r.URL.Path)
-				}
-
-				// Verify authorization header.
-				authHeader := r.Header.Get("Authorization")
-				if authHeader != "Bearer test-token" {
-					t.Errorf("Expected Authorization header 'Bearer test-token', got '%s'", authHeader)
-				}
-
-				w.WriteHeader(tt.responseStatus)
-				if err := json.NewEncoder(w).Encode(tt.responseBody); err != nil {
-
-					t.Fatalf("Failed to encode response: %v", err)
-
-				}
-			}))
-			defer server.Close()
-
-			// Create a client with the test server.
-			mockCred := &mockTokenCredential{token: "test-token"}
-			c := &client.Client{}
-			c.SetCredential(mockCred)
-			c.SetBaseURL(server.URL)
-			c.SetAPIVersion(constants.DefaultAPIVersion)
-			c.SetHTTPClient(&http.Client{})
-
-			// Create service.
-			svc := NewService(c)
+			svc, srv := newTestService(t, tt.responseStatus, tt.responseBody)
 
 			// Call the method.
 			result, err := svc.GetAvailableApplications(context.Background())
@@ -187,6 +136,10 @@ func TestService_GetAvailableApplications(t *testing.T) {
 			if (err != nil) != tt.wantErr {
 				t.Errorf("GetAvailableApplications() error = %v, wantErr %v", err, tt.wantErr)
 				return
+			}
+
+			if r, ok := srv.LastRequest(); !ok || r.Method != http.MethodGet || r.Path != "/admin/v2.29/applications/" {
+				t.Errorf("request = %+v, want GET /admin/v2.29/applications/", r)
 			}
 
 			if tt.wantErr {
@@ -304,27 +257,7 @@ func TestService_GetApplicationFamily(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			// Create a test server.
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				w.WriteHeader(tt.responseStatus)
-				if err := json.NewEncoder(w).Encode(tt.responseBody); err != nil {
-
-					t.Fatalf("Failed to encode response: %v", err)
-
-				}
-			}))
-			defer server.Close()
-
-			// Create a client with the test server.
-			mockCred := &mockTokenCredential{token: "test-token"}
-			c := &client.Client{}
-			c.SetCredential(mockCred)
-			c.SetBaseURL(server.URL)
-			c.SetAPIVersion(constants.DefaultAPIVersion)
-			c.SetHTTPClient(&http.Client{})
-
-			// Create service.
-			svc := NewService(c)
+			svc, srv := newTestService(t, tt.responseStatus, tt.responseBody)
 
 			// Call the method.
 			result, err := svc.GetApplicationFamily(context.Background(), tt.familyName)
@@ -335,6 +268,7 @@ func TestService_GetApplicationFamily(t *testing.T) {
 				return
 			}
 
+			_ = srv
 			if tt.wantErr {
 				if tt.errContains != "" && err != nil {
 					if !contains(err.Error(), tt.errContains) {
@@ -357,20 +291,21 @@ func TestService_GetApplicationFamily(t *testing.T) {
 }
 
 func TestNewService(t *testing.T) {
-	mockCred := &mockTokenCredential{token: "test-token"}
-	c := &client.Client{}
-	c.SetCredential(mockCred)
-	c.SetHTTPClient(&http.Client{})
-
-	svc := NewService(c)
-
-	if svc == nil {
-		t.Fatal("NewService() returned nil")
-	}
-
-	if svc.client != c {
+	c := client.New(nil, "")
+	if svc := NewService(c); svc == nil || svc.client != c {
 		t.Error("NewService() did not set client correctly")
 	}
+}
+
+// newTestService returns a service whose requests for the available
+// applications are answered with status and body.
+func newTestService(t *testing.T, status int, body any) (*Service, *bcadmintest.Server) {
+	t.Helper()
+	srv := bcadmintest.NewServer(t)
+	srv.Handle(http.MethodGet, "applications/{$}", func(w http.ResponseWriter, _ *http.Request) {
+		bcadmintest.WriteJSON(w, status, body)
+	})
+	return NewService(client.New(srv.NewClient(t), "")), srv
 }
 
 // contains checks if a string contains a substring.

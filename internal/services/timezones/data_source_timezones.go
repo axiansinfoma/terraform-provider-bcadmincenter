@@ -124,13 +124,13 @@ func (d *TimeZonesDataSource) Read(ctx context.Context, req datasource.ReadReque
 	state.ID = types.StringValue("timezones")
 
 	// Map response to state.
-	state.TimeZones = make([]TimeZoneModel, 0, len(result.Value))
-	for _, tz := range result.Value {
+	state.TimeZones = make([]TimeZoneModel, 0, len(result))
+	for _, tz := range result {
 		state.TimeZones = append(state.TimeZones, TimeZoneModel{
 			ID:                      types.StringValue(tz.ID),
 			DisplayName:             types.StringValue(tz.DisplayName),
-			SupportsDaylightSavings: types.BoolValue(tz.SupportsDST()),
-			OffsetFromUTC:           types.StringValue(tz.UTCOffset()),
+			SupportsDaylightSavings: types.BoolValue(tz.SupportsDaylightSavingTime),
+			OffsetFromUTC:           types.StringValue(tz.CurrentUTCOffset),
 		})
 	}
 

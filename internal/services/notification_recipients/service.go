@@ -4,11 +4,8 @@
 package notificationrecipients
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
-	"net/http"
 	"strings"
 
 	"github.com/axiansinfoma/terraform-provider-bcadmincenter/internal/client"
@@ -29,24 +26,11 @@ func NewService(c *client.Client) *Service {
 // List retrieves all notification recipients.
 // The tenant is determined by the client's OAuth token (see client.ForTenant).
 func (s *Service) List(ctx context.Context) ([]NotificationRecipient, error) {
-	path := "settings/notification/recipients"
-
-	resp, err := s.client.Get(ctx, path)
+	recipients, err := s.client.Admin().Notifications().Recipients(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get notification recipients: %w", err)
 	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("unexpected status code: %d", resp.StatusCode)
-	}
-
-	var recipientsResp NotificationRecipientsResponse
-	if err := json.NewDecoder(resp.Body).Decode(&recipientsResp); err != nil {
-		return nil, fmt.Errorf("failed to decode response: %w", err)
-	}
-
-	return recipientsResp.Value, nil
+	return recipients, nil
 }
 
 // Get retrieves a specific notification recipient by ID.
@@ -71,76 +55,32 @@ func (s *Service) Get(ctx context.Context, id string) (*NotificationRecipient, e
 	return nil, nil
 }
 
-// Create creates a new notification recipient.
+// Create creates a new notification recipient. The request creates a
+// recipient, so it is not retried on server errors.
 // The tenant is determined by the client's OAuth token (see client.ForTenant).
 func (s *Service) Create(ctx context.Context, email, name string) (*NotificationRecipient, error) {
-	path := "settings/notification/recipients"
-
-	req := CreateNotificationRecipientRequest{
-		Email: email,
-		Name:  name,
-	}
-
-	body, err := json.Marshal(req)
-	if err != nil {
-		return nil, fmt.Errorf("failed to marshal request: %w", err)
-	}
-
-	resp, err := s.client.Put(ctx, path, bytes.NewReader(body))
+	recipient, err := s.client.Admin().Notifications().AddRecipient(ctx, email, name)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create notification recipient: %w", err)
 	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
-		return nil, fmt.Errorf("unexpected status code: %d", resp.StatusCode)
-	}
-
-	var recipient NotificationRecipient
-	if err := json.NewDecoder(resp.Body).Decode(&recipient); err != nil {
-		return nil, fmt.Errorf("failed to decode response: %w", err)
-	}
-
-	return &recipient, nil
+	return recipient, nil
 }
 
 // Delete deletes a notification recipient by ID.
 // The tenant is determined by the client's OAuth token (see client.ForTenant).
 func (s *Service) Delete(ctx context.Context, id string) error {
-	path := client.BuildPath("settings", "notification", "recipients", id)
-
-	resp, err := s.client.Delete(ctx, path)
-	if err != nil {
+	if err := s.client.Admin().Notifications().RemoveRecipient(ctx, id); err != nil {
 		return fmt.Errorf("failed to delete notification recipient: %w", err)
 	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusNoContent {
-		return fmt.Errorf("unexpected status code: %d", resp.StatusCode)
-	}
-
 	return nil
 }
 
 // GetNotificationSettings retrieves the complete notification settings including all recipients.
 // The tenant is determined by the client's OAuth token (see client.ForTenant).
 func (s *Service) GetNotificationSettings(ctx context.Context) (*NotificationSettings, error) {
-	path := "settings/notification"
-
-	resp, err := s.client.Get(ctx, path)
+	settings, err := s.client.Admin().Notifications().Settings(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get notification settings: %w", err)
 	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("unexpected status code: %d", resp.StatusCode)
-	}
-
-	var settings NotificationSettings
-	if err := json.NewDecoder(resp.Body).Decode(&settings); err != nil {
-		return nil, fmt.Errorf("failed to decode response: %w", err)
-	}
-
-	return &settings, nil
+	return settings, nil
 }

@@ -120,15 +120,20 @@ resource "bcadmincenter_environment" "optional_sandbox" {
 ### Read-Only
 
 - `id` (String) Static identifier for the data source
-- `production_environments_allocated` (Number) Number of production environments currently allocated
+- `production_environments_allocated` (Number) Number of production environments in the tenant's environment list
 - `production_environments_available` (Number) Number of production environments available to create (quota - allocated)
 - `production_environments_quota` (Number) Total number of production environments allowed for the tenant
-- `sandbox_environments_allocated` (Number) Number of sandbox environments currently allocated
+- `sandbox_environments_allocated` (Number) Number of sandbox environments in the tenant's environment list
 - `sandbox_environments_available` (Number) Number of sandbox environments available to create (quota - allocated)
 - `sandbox_environments_quota` (Number) Total number of sandbox environments allowed for the tenant
-- `storage_allocated_gb` (Number) Storage currently allocated in gigabytes
-- `storage_available_gb` (Number) Storage available in gigabytes (quota - allocated)
-- `storage_quota_gb` (Number) Total storage quota in gigabytes
+- `storage_additional_capacity_kb` (Number) Storage allowed based on purchased capacity add-ons in kilobytes
+- `storage_allocated_gb` (Number) Database storage used by all environments in gigabytes (rounded down); see storage_allocated_kb for the exact value
+- `storage_allocated_kb` (Number) Database storage used by all environments in kilobytes
+- `storage_available_gb` (Number) Storage available in gigabytes (quota - allocated, rounded down)
+- `storage_default_kb` (Number) Storage allowed by default in kilobytes
+- `storage_quota_gb` (Number) Total storage quota in gigabytes (1 GB = 1024 x 1024 KB, rounded down); see storage_quota_kb for the exact value
+- `storage_quota_kb` (Number) Total storage quota in kilobytes
+- `storage_user_licenses_kb` (Number) Storage allowed based on the number of user licenses in kilobytes
 
 ## Understanding Quotas
 

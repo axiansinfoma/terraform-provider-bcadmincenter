@@ -1,3 +1,12 @@
+## 0.3.0 (Unreleased)
+
+ENHANCEMENTS:
+* provider: quotas, time zones, available applications, authorized Entra apps, notification recipients and support contacts are read and written through the [go-bcadmin](https://github.com/axiansinfoma/go-bcadmin) client. Throttled requests (429, and 503 with `Retry-After`) are retried, list responses are followed across pages, and requests carry a `User-Agent` with the provider version. Requests that create something (such as a notification recipient) are still not retried after a server error ([#119](https://github.com/axiansinfoma/terraform-provider-bcadmincenter/pull/119))
+* data-source/bcadmincenter_quotas: add `storage_default_kb`, `storage_user_licenses_kb`, `storage_additional_capacity_kb`, `storage_quota_kb` and `storage_allocated_kb` with the exact values of the API ([#119](https://github.com/axiansinfoma/terraform-provider-bcadmincenter/pull/119))
+
+BUG FIXES:
+* data-source/bcadmincenter_quotas: all values were `0`. The data source decoded fields the Admin Center API does not return; it now reads the documented quotas, counts the allocated environments from the environment list and sums the used storage of all environments ([#119](https://github.com/axiansinfoma/terraform-provider-bcadmincenter/pull/119))
+
 ## 0.2.1
 
 BREAKING CHANGES:

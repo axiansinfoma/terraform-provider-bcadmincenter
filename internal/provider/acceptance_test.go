@@ -66,6 +66,12 @@ data "bcadmincenter_quotas" "test" {}
 				Check: resource.ComposeTestCheckFunc(
 					resource.TestCheckResourceAttr("data.bcadmincenter_quotas.test", "production_environments_quota", "3"),
 					resource.TestCheckResourceAttr("data.bcadmincenter_quotas.test", "sandbox_environments_quota", "3"),
+					resource.TestCheckResourceAttr("data.bcadmincenter_quotas.test", "production_environments_allocated", "1"),
+					resource.TestCheckResourceAttr("data.bcadmincenter_quotas.test", "production_environments_available", "2"),
+					resource.TestCheckResourceAttr("data.bcadmincenter_quotas.test", "storage_quota_gb", "80"),
+					resource.TestCheckResourceAttr("data.bcadmincenter_quotas.test", "storage_allocated_gb", "20"),
+					resource.TestCheckResourceAttr("data.bcadmincenter_quotas.test", "storage_available_gb", "60"),
+					resource.TestCheckResourceAttr("data.bcadmincenter_quotas.test", "storage_quota_kb", "83886080"),
 					resource.TestCheckResourceAttrSet("data.bcadmincenter_quotas.test", "id"),
 				),
 			},
@@ -180,7 +186,10 @@ func newMockServer(t *testing.T) *httptest.Server {
 			handleQuotas(w)
 		case r.URL.Path == apiBase+"applications/settings/timezones":
 			handleTimezones(w)
-		case r.URL.Path == apiBase+"applications/BusinessCentral/environments":
+		case r.URL.Path == apiBase+"environments/usedstorage":
+			handleUsedStorage(w)
+		case r.URL.Path == apiBase+"applications/environments",
+			r.URL.Path == apiBase+"applications/BusinessCentral/environments":
 			handleEnvironments(w, r)
 		case r.URL.Path == apiBase+"settings/notification/recipients":
 			handleNotificationRecipients(w, r)
@@ -198,12 +207,20 @@ func newMockServer(t *testing.T) *httptest.Server {
 
 func handleQuotas(w http.ResponseWriter) {
 	resp := map[string]interface{}{
-		"productionEnvironmentsQuota":     3,
-		"productionEnvironmentsAllocated": 1,
-		"sandboxEnvironmentsQuota":        3,
-		"sandboxEnvironmentsAllocated":    2,
-		"storageQuotaGB":                  80,
-		"storageAllocatedGB":              20,
+		"environmentsCount": map[string]int{"production": 3, "sandbox": 3},
+		"storageInKilobytes": map[string]int64{
+			"default": 83886080, "userLicenses": 0, "additionalCapacity": 0, "total": 83886080,
+		},
+	}
+	w.WriteHeader(http.StatusOK)
+	_ = json.NewEncoder(w).Encode(resp)
+}
+
+func handleUsedStorage(w http.ResponseWriter) {
+	resp := map[string]interface{}{
+		"value": []map[string]interface{}{
+			{"environmentName": "production", "environmentType": "Production", "applicationFamily": "BusinessCentral", "databaseStorageInKilobytes": 20971520},
+		},
 	}
 	w.WriteHeader(http.StatusOK)
 	_ = json.NewEncoder(w).Encode(resp)
@@ -213,16 +230,16 @@ func handleTimezones(w http.ResponseWriter) {
 	resp := map[string]interface{}{
 		"value": []map[string]interface{}{
 			{
-				"id":                      "UTC",
-				"displayName":             "(UTC) Coordinated Universal Time",
-				"supportsDaylightSavings": false,
-				"offsetFromUTC":           "+00:00",
+				"id":                         "UTC",
+				"displayName":                "(UTC) Coordinated Universal Time",
+				"supportsDaylightSavingTime": false,
+				"currentUtcOffset":           "+00:00",
 			},
 			{
-				"id":                      "W. Europe Standard Time",
-				"displayName":             "(UTC+01:00) Amsterdam, Berlin, Bern, Rome, Stockholm, Vienna",
-				"supportsDaylightSavings": true,
-				"offsetFromUTC":           "+01:00",
+				"id":                         "W. Europe Standard Time",
+				"displayName":                "(UTC+01:00) Amsterdam, Berlin, Bern, Rome, Stockholm, Vienna",
+				"supportsDaylightSavingTime": true,
+				"currentUtcOffset":           "+01:00",
 			},
 		},
 	}
