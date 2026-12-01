@@ -5,6 +5,7 @@ package environmentsettings
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -101,7 +102,7 @@ func (s *Service) GetTimeZones(ctx context.Context) ([]TimeZone, error) {
 // SetAppInsightsKey sets the Application Insights connection string for an environment.
 // Note: This triggers an automatic environment restart.
 //
-// An empty key is sent as is to remove the setting. go-bcadmin requires a key, and the
+// An empty (or blank) key is sent as "" to remove the setting. go-bcadmin requires a key, and the
 // API documentation does not describe removing it, so that request goes through the
 // raw request method.
 func (s *Service) SetAppInsightsKey(ctx context.Context, applicationFamily, environmentName, key string) error {
@@ -111,8 +112,11 @@ func (s *Service) SetAppInsightsKey(ctx context.Context, applicationFamily, envi
 		}
 		return nil
 	}
+	if strings.TrimSpace(applicationFamily) == "" || strings.TrimSpace(environmentName) == "" {
+		return errors.New("application family and environment name are required")
+	}
 	path := client.BuildPath("applications", applicationFamily, "environments", environmentName, "settings", "appinsightskey")
-	if err := s.client.Admin().Do(ctx, http.MethodPost, path, AppInsightsKeyRequest{Key: key}, nil); err != nil {
+	if err := s.client.Admin().Do(ctx, http.MethodPost, path, AppInsightsKeyRequest{Key: ""}, nil); err != nil {
 		return fmt.Errorf("failed to clear Application Insights key: %w", err)
 	}
 	return nil

@@ -194,6 +194,24 @@ func TestService_SetAppInsightsKey(t *testing.T) {
 		t.Errorf("request = %s %v", call, body)
 	}
 
+	// A blank key also removes the setting.
+	if err := svc.SetAppInsightsKey(ctx, family, environment, "  "); err != nil {
+		t.Fatal(err)
+	}
+	if _, body := lastCall(t, srv); !reflect.DeepEqual(body, map[string]any{"key": ""}) {
+		t.Errorf("blank key body = %v", body)
+	}
+	n := len(srv.Requests())
+	if err := svc.SetAppInsightsKey(ctx, "", environment, ""); err == nil {
+		t.Error("empty family: no error")
+	}
+	if err := svc.SetAppInsightsKey(ctx, family, " ", ""); err == nil {
+		t.Error("blank environment: no error")
+	}
+	if got := len(srv.Requests()); got != n {
+		t.Errorf("invalid names sent %d requests", got-n)
+	}
+
 	inactive, isrv := newTestService(t)
 	handleError(isrv, http.MethodPost, "appinsightskey", http.StatusBadRequest, "EnvironmentNotActive")
 	if err := inactive.SetAppInsightsKey(ctx, family, environment, "key"); client.ErrorCode(err) != "EnvironmentNotActive" {
