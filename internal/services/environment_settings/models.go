@@ -3,6 +3,8 @@
 
 package environmentsettings
 
+import "github.com/axiansinfoma/go-bcadmin"
+
 // UpdateSettings represents the update window configuration for an environment.
 type UpdateSettings struct {
 	PreferredStartTime    *string `json:"preferredStartTime,omitempty"`    // Start time in HH:mm format (24h)
@@ -23,24 +25,9 @@ type SecurityGroupResponse struct {
 	DisplayName string `json:"displayName"`
 }
 
-// SecurityGroupRequest represents the request body for setting a security group.
-type SecurityGroupRequest struct {
-	Value string `json:"Value"` // Microsoft Entra group object ID
-}
-
 // AccessWithM365LicensesResponse represents the response for getting M365 license access setting.
 type AccessWithM365LicensesResponse struct {
 	Enabled bool `json:"enabled"`
-}
-
-// AccessWithM365LicensesRequest represents the request body for setting M365 license access.
-type AccessWithM365LicensesRequest struct {
-	Enabled bool `json:"enabled"`
-}
-
-// AppUpdateCadenceRequest represents the request body for setting app update cadence.
-type AppUpdateCadenceRequest struct {
-	Value string `json:"value"` // "Default", "DuringMajorUpgrade", or "DuringMajorMinorUpgrade"
 }
 
 // PartnerAccessResponse represents the response for getting partner access settings.
@@ -55,42 +42,5 @@ type PartnerAccessRequest struct {
 	AllowedPartnerTenantIDs []string `json:"allowedPartnerTenantIds,omitempty"` // Only if status is "AllowSelectedPartnerTenants"
 }
 
-// TimeZone represents a time zone from the API.
-//
-// The documented (and live) field names are supportsDaylightSavingTime and
-// currentUtcOffset; the timezones data source reads only those through go-bcadmin.
-// This decoder also accepts the undocumented supportsDaylightSavings/offsetFromUTC
-// until the environment settings move to go-bcadmin.
-type TimeZone struct {
-	ID          string `json:"id"`          // Time zone identifier (e.g., "Romance Standard Time")
-	DisplayName string `json:"displayName"` // Display name
-
-	// Offset from UTC (e.g., "+01:00"), under either spelling.
-	CurrentUTCOffset string `json:"currentUtcOffset"`
-	OffsetFromUTC    string `json:"offsetFromUTC"`
-
-	// Whether DST is supported, under either spelling.
-	SupportsDaylightSavingTime bool `json:"supportsDaylightSavingTime"`
-	SupportsDaylightSavings    bool `json:"supportsDaylightSavings"`
-
-	IsCurrentlyDaylightSavingTime bool `json:"isCurrentlyDaylightSavingTime"` // Whether DST is currently active
-}
-
-// UTCOffset returns the UTC offset, whichever field name the API populated.
-func (t TimeZone) UTCOffset() string {
-	if t.CurrentUTCOffset != "" {
-		return t.CurrentUTCOffset
-	}
-	return t.OffsetFromUTC
-}
-
-// SupportsDST reports whether the zone observes daylight saving time, whichever field
-// name the API populated.
-func (t TimeZone) SupportsDST() bool {
-	return t.SupportsDaylightSavingTime || t.SupportsDaylightSavings
-}
-
-// TimeZoneListResponse represents the response for listing time zones.
-type TimeZoneListResponse struct {
-	Value []TimeZone `json:"value"`
-}
+// TimeZone is a time zone that can be used for update windows.
+type TimeZone = bcadmin.TimeZone

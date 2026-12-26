@@ -5,16 +5,13 @@ package environments
 
 import (
 	"context"
-	"encoding/json"
-	"io"
 	"net/http"
-	"net/http/httptest"
 	"reflect"
 	"strings"
 	"testing"
 
+	"github.com/axiansinfoma/go-bcadmin/bcadmintest"
 	"github.com/axiansinfoma/terraform-provider-bcadmincenter/internal/client"
-	"github.com/axiansinfoma/terraform-provider-bcadmincenter/internal/constants"
 	environmentsettings "github.com/axiansinfoma/terraform-provider-bcadmincenter/internal/services/environment_settings"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
@@ -922,28 +919,20 @@ func TestResolveUnknownComputed_NilSettings(t *testing.T) {
 func recordSettingsCalls(t *testing.T, plan, state *EnvironmentSettingsNestedModel) []string {
 	t.Helper()
 
-	var calls []string
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body, _ := io.ReadAll(r.Body)
-		leaf := r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:]
-		calls = append(calls, r.Method+" "+leaf+" "+strings.TrimSpace(string(body)))
-		w.WriteHeader(http.StatusOK)
-		if err := json.NewEncoder(w).Encode(map[string]any{}); err != nil {
-			t.Errorf("failed to encode response: %v", err)
-		}
-	}))
-	defer server.Close()
-
-	c := &client.Client{}
-	c.SetCredential(&mockTokenCredential{token: "test-token"})
-	c.SetBaseURL(server.URL)
-	c.SetAPIVersion(constants.DefaultAPIVersion)
-	c.SetHTTPClient(&http.Client{})
+	srv := bcadmintest.NewServer(t)
+	for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodDelete} {
+		srv.HandleJSON(method, "applications/{family}/environments/{env}/settings/{name}", http.StatusOK, map[string]any{})
+	}
 
 	if err := (&EnvironmentResource{}).applyEnvironmentSettingsChanges(
-		context.Background(), environmentsettings.NewService(c), "BusinessCentral", "prod", plan, state,
+		context.Background(), environmentsettings.NewService(client.New(srv.NewClient(t), "")), "BusinessCentral", "prod", plan, state,
 	); err != nil {
 		t.Fatalf("applyEnvironmentSettingsChanges: %v", err)
+	}
+	var calls []string
+	for _, r := range srv.Requests() {
+		leaf := r.Path[strings.LastIndex(r.Path, "/")+1:]
+		calls = append(calls, r.Method+" "+leaf+" "+strings.TrimSpace(string(r.Body)))
 	}
 	return calls
 }
